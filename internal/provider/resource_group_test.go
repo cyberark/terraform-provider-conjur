@@ -105,9 +105,21 @@ func TestGroupResource_generateGroupDeletionPolicy(t *testing.T) {
 	})
 }
 
-// TestGenerateGroupPolicy_YAMLInjection tests that user input cannot inject additional YAML statements
-func TestGenerateGroupPolicy_YAMLInjection(t *testing.T) {
+// TestGenerateGroupPolicies_YAMLInjection tests that user input cannot inject additional YAML statements into either the group or the deletion policy
+func TestGenerateGroupPolicies_YAMLInjection(t *testing.T) {
 	r := &GroupResource{}
+	generateGroupPolicy := func(data *GroupResourceModel) (string, error) {
+		return r.generateGroupPolicy(context.Background(), data, &diag.Diagnostics{})
+	}
+
+	generators := []struct {
+		name     string
+		generate func(*GroupResourceModel) (string, error)
+		wantType conjurpolicy.Resource
+	}{
+		{name: "group policy", generate: generateGroupPolicy, wantType: conjurpolicy.Group{}},
+		{name: "deletion policy", generate: r.generateGroupDeletionPolicy, wantType: conjurpolicy.Delete{}},
+	}
 
 	testCases := []struct {
 		name        string
@@ -115,29 +127,24 @@ func TestGenerateGroupPolicy_YAMLInjection(t *testing.T) {
 		ownerKind   string
 		ownerID     string
 		annotations map[string]string
-		description string
 	}{
 		{
-			name:        "newline injection in name",
-			groupName:   "group\n- !delete\n  record: !variable injected",
-			description: "Test that newlines in group name don't create new statements",
+			name:      "newline injection in name",
+			groupName: "group\n- !delete\n  record: !variable injected",
 		},
 		{
-			name:        "YAML tag injection in name",
-			groupName:   "group: !!str injected",
-			description: "Test that YAML tags in group name are escaped",
+			name:      "YAML tag injection in name",
+			groupName: "group: !!str injected",
 		},
 		{
-			name:        "multiline block injection in name",
-			groupName:   "group\n  - !delete\n    record: !variable injected",
-			description: "Test that multiline blocks in group name don't create new statements",
+			name:      "multiline block injection in name",
+			groupName: "group\n  - !delete\n    record: !variable injected",
 		},
 		{
-			name:        "newline injection in owner id",
-			groupName:   "test-group",
-			ownerKind:   "group",
-			ownerID:     "owner\n- !delete\n  record: !variable injected",
-			description: "Test that newlines in owner id don't create new statements",
+			name:      "newline injection in owner id",
+			groupName: "test-group",
+			ownerKind: "group",
+			ownerID:   "owner\n- !delete\n  record: !variable injected",
 		},
 		{
 			name:      "newline injection in annotation key",
@@ -145,7 +152,6 @@ func TestGenerateGroupPolicy_YAMLInjection(t *testing.T) {
 			annotations: map[string]string{
 				"key\n- !delete\n  record: !variable injected": "value",
 			},
-			description: "Test that newlines in annotation keys don't create new statements",
 		},
 		{
 			name:      "newline injection in annotation value",
@@ -153,141 +159,70 @@ func TestGenerateGroupPolicy_YAMLInjection(t *testing.T) {
 			annotations: map[string]string{
 				"key": "value\n- !delete\n  record: !variable injected",
 			},
-			description: "Test that newlines in annotation values don't create new statements",
 		},
 		{
-			name:        "special characters in name",
-			groupName:   "group:with:colons|and|pipes",
-			description: "Test that special characters are handled",
+			name:      "special characters in name",
+			groupName: "group:with:colons|and|pipes",
 		},
 		{
-			name:        "unicode in name",
-			groupName:   "group-测试-🚀",
-			description: "Test that unicode characters are handled",
+			name:      "unicode in name",
+			groupName: "group-测试-🚀",
 		},
 		{
-			name:        "control characters in name",
-			groupName:   "group\x00\x01\x02value",
-			description: "Test that control characters are handled",
+			name:      "control characters in name",
+			groupName: "group\x00\x01\x02value",
 		},
 	}
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			data := &GroupResourceModel{
-				Name:   types.StringValue(tc.groupName),
-				Branch: types.StringValue("data"),
-			}
+	for _, gen := range generators {
+		t.Run(gen.name, func(t *testing.T) {
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					data := &GroupResourceModel{
+						Name:   types.StringValue(tc.groupName),
+						Branch: types.StringValue("data"),
+					}
 
-			if tc.ownerKind != "" || tc.ownerID != "" {
-				data.Owner = ownerToObject(&conjurapi.Owner{
-					Kind: tc.ownerKind,
-					Id:   tc.ownerID,
+					if tc.ownerKind != "" || tc.ownerID != "" {
+						data.Owner = ownerToObject(&conjurapi.Owner{
+							Kind: tc.ownerKind,
+							Id:   tc.ownerID,
+						})
+					}
+
+					if tc.annotations != nil {
+						mv, diags := types.MapValueFrom(context.Background(), types.StringType, tc.annotations)
+						require.False(t, diags.HasError())
+						data.Annotations = mv
+					}
+
+					policy, err := gen.generate(data)
+					require.NoError(t, err, "Policy generation should not fail")
+
+					// Verify the policy string is valid YAML by unmarshalling it back into the policy struct
+					var policyStatements conjurpolicy.PolicyStatements
+					err = yaml.Unmarshal([]byte(policy), &policyStatements)
+					require.NoError(t, err, "Policy should be valid YAML and parseable into PolicyStatements")
+
+					// Verify we have exactly one statement in the parsed YAML, i.e. no injection has occurred
+					require.Len(t, policyStatements, 1, "Policy should contain exactly one statement. Policy: %s", policy)
+					require.IsType(t, gen.wantType, policyStatements[0], "Statement has an unexpected type. Policy: %s", policy)
+
+					var groupID string
+					switch s := policyStatements[0].(type) {
+					case conjurpolicy.Group:
+						groupID = s.Id
+					case conjurpolicy.Delete:
+						groupID = s.Record.Id
+						assert.Equal(t, conjurpolicy.KindGroup, s.Record.Kind, "Record kind should be Group")
+					}
+
+					// Verify the group name in policy matches the input exactly
+					assert.Equal(t, tc.groupName, groupID,
+						"Group name should match input exactly. Expected: %q, Got: %q. Policy: %s",
+						tc.groupName, groupID, policy)
 				})
 			}
-
-			if tc.annotations != nil {
-				mv, diags := types.MapValueFrom(context.Background(), types.StringType, tc.annotations)
-				require.False(t, diags.HasError())
-				data.Annotations = mv
-			}
-
-			var diags diag.Diagnostics
-			policy, err := r.generateGroupPolicy(context.Background(), data, &diags)
-			require.NoError(t, err, "Policy generation should not fail for: %s", tc.description)
-			require.False(t, diags.HasError())
-
-			// Verify the policy string is valid YAML by unmarshalling it back into the policy struct
-			var policyStatements conjurpolicy.PolicyStatements
-			err = yaml.Unmarshal([]byte(policy), &policyStatements)
-			require.NoError(t, err, "Policy should be valid YAML and parseable into PolicyStatements for: %s", tc.description)
-
-			// Verify we have exactly one statement in the parsed YAML, i.e. no injection has occurred
-			assert.Len(t, policyStatements, 1, "Policy should contain exactly one statement. Policy: %s", policy)
-
-			// Verify the statement is a Group statement
-			groupStmt, ok := policyStatements[0].(conjurpolicy.Group)
-			require.True(t, ok, "First statement should be a Group statement. Policy: %s", policy)
-
-			// Verify the group name in policy matches the input exactly
-			assert.Equal(t, tc.groupName, groupStmt.Id,
-				"Group name should match input exactly. Expected: %q, Got: %q. Policy: %s",
-				tc.groupName, groupStmt.Id, policy)
-		})
-	}
-}
-
-// TestGenerateGroupDeletionPolicy_YAMLInjection tests that user input cannot inject additional YAML statements
-func TestGenerateGroupDeletionPolicy_YAMLInjection(t *testing.T) {
-	r := &GroupResource{}
-
-	testCases := []struct {
-		name        string
-		groupName   string
-		description string
-	}{
-		{
-			name:        "newline injection",
-			groupName:   "group\n- !delete\n  record: !variable injected",
-			description: "Test that newlines in group name don't create new statements",
-		},
-		{
-			name:        "YAML tag injection",
-			groupName:   "group: !!str injected",
-			description: "Test that YAML tags in group name are escaped",
-		},
-		{
-			name:        "multiline block injection",
-			groupName:   "group\n  - !delete\n    record: !variable injected",
-			description: "Test that multiline blocks in group name don't create new statements",
-		},
-		{
-			name:        "special characters",
-			groupName:   "group:with:colons|and|pipes",
-			description: "Test that special characters are handled",
-		},
-		{
-			name:        "unicode",
-			groupName:   "group-测试-🚀",
-			description: "Test that unicode characters are handled",
-		},
-		{
-			name:        "control characters",
-			groupName:   "group\x00\x01\x02value",
-			description: "Test that control characters are handled",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			data := &GroupResourceModel{
-				Name:   types.StringValue(tc.groupName),
-				Branch: types.StringValue("data"),
-			}
-
-			policy, err := r.generateGroupDeletionPolicy(data)
-			require.NoError(t, err, "Policy generation should not fail for: %s", tc.description)
-
-			// Verify the policy string is valid YAML by unmarshalling it back into the policy struct
-			var policyStatements conjurpolicy.PolicyStatements
-			err = yaml.Unmarshal([]byte(policy), &policyStatements)
-			require.NoError(t, err, "Policy should be valid YAML and parseable into PolicyStatements for: %s", tc.description)
-
-			// Verify we have exactly one statement in the parsed YAML, i.e. no injection has occurred
-			assert.Len(t, policyStatements, 1, "Policy should contain exactly one statement. Policy: %s", policy)
-
-			// Verify the statement is a Delete statement
-			deleteStmt, ok := policyStatements[0].(conjurpolicy.Delete)
-			require.True(t, ok, "First statement should be a Delete statement. Policy: %s", policy)
-
-			// Verify the group name in policy matches the input exactly
-			assert.Equal(t, tc.groupName, deleteStmt.Record.Id,
-				"Group name should match input exactly. Expected: %q, Got: %q. Policy: %s",
-				tc.groupName, deleteStmt.Record.Id, policy)
-
-			// Verify the record kind is Group
-			assert.Equal(t, conjurpolicy.KindGroup, deleteStmt.Record.Kind,
-				"Record kind should be Group")
 		})
 	}
 }

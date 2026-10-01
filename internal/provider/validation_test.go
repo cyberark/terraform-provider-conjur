@@ -53,6 +53,12 @@ func TestValidateBranch(t *testing.T) {
 			wantError: true,
 		},
 		{
+			name:      "only slash surrounded by whitespace",
+			branch:    " / ",
+			fieldName: "branch",
+			wantError: true,
+		},
+		{
 			name:      "whitespace only",
 			branch:    "   ",
 			fieldName: "branch",

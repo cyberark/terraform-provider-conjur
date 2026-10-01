@@ -1,0 +1,1 @@
+terraform import conjur_safe.my_safe static/my-safe

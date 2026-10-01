@@ -258,7 +258,7 @@ func TestMembershipResource_Read(t *testing.T) {
 			warningSummary: "Membership Not Found",
 		},
 		{
-			name: "API error - removes from state",
+			name: "API error - keeps state",
 			data: membershipResourceModel{
 				ID:         types.StringValue("data/test/test-users:user:data/test/dave"),
 				GroupID:    types.StringValue("data/test/test-users"),
@@ -275,8 +275,54 @@ func TestMembershipResource_Read(t *testing.T) {
 					fmt.Errorf("API connection error"),
 				)
 			},
-			expectedError: false,
-			shouldRemove:  true,
+			expectedError: true,
+			shouldRemove:  false,
+		},
+		{
+			name: "member not found (404) - removes from state",
+			data: membershipResourceModel{
+				ID:         types.StringValue("data/test/test-users:user:data/test/gone"),
+				GroupID:    types.StringValue("data/test/test-users"),
+				MemberKind: types.StringValue("user"),
+				MemberID:   types.StringValue("data/test/gone"),
+			},
+			setupMock: func(mockClient *mocks.MockClientV2) {
+				mockClient.On("GetConfig").Return(conjurapi.Config{Account: "conjur"})
+				mockClient.On("RoleMemberships", "conjur:user:data/test/gone").Return(nil, &response.ConjurError{Code: http.StatusNotFound})
+			},
+			expectedError:  false,
+			shouldRemove:   true,
+			warningSummary: "Membership Not Found",
+		},
+		{
+			name: "server error (500) - keeps state",
+			data: membershipResourceModel{
+				ID:         types.StringValue("data/test/test-users:user:data/test/erin"),
+				GroupID:    types.StringValue("data/test/test-users"),
+				MemberKind: types.StringValue("user"),
+				MemberID:   types.StringValue("data/test/erin"),
+			},
+			setupMock: func(mockClient *mocks.MockClientV2) {
+				mockClient.On("GetConfig").Return(conjurapi.Config{Account: "conjur"})
+				mockClient.On("RoleMemberships", "conjur:user:data/test/erin").Return(nil, &response.ConjurError{Code: http.StatusInternalServerError})
+			},
+			expectedError: true,
+			shouldRemove:  false,
+		},
+		{
+			name: "forbidden (403) - keeps state",
+			data: membershipResourceModel{
+				ID:         types.StringValue("data/test/test-users:user:data/test/erin"),
+				GroupID:    types.StringValue("data/test/test-users"),
+				MemberKind: types.StringValue("user"),
+				MemberID:   types.StringValue("data/test/erin"),
+			},
+			setupMock: func(mockClient *mocks.MockClientV2) {
+				mockClient.On("GetConfig").Return(conjurapi.Config{Account: "conjur"})
+				mockClient.On("RoleMemberships", "conjur:user:data/test/erin").Return(nil, &response.ConjurError{Code: http.StatusForbidden})
+			},
+			expectedError: true,
+			shouldRemove:  false,
 		},
 		{
 			name: "empty ID gets populated",
@@ -327,11 +373,15 @@ func TestMembershipResource_Read(t *testing.T) {
 
 			ctx := context.Background()
 			req.State.Set(ctx, &tt.data)
+			resp.State.Set(ctx, &tt.data)
 
 			r.Read(ctx, req, resp)
 
 			if tt.expectedError {
 				assert.True(t, resp.Diagnostics.HasError())
+				var result membershipResourceModel
+				resp.State.Get(ctx, &result)
+				assert.Equal(t, tt.data.ID.ValueString(), result.ID.ValueString())
 			} else {
 				assert.False(t, resp.Diagnostics.HasError())
 				assertWarningSummary(t, resp.Diagnostics, tt.warningSummary)

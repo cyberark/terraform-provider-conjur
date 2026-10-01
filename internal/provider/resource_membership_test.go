@@ -2,8 +2,6 @@ package provider
 
 import (
 	"context"
-	"fmt"
-	"os"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -26,20 +24,4 @@ func TestMembershipResource_Schema(t *testing.T) {
 	if diagnostics := schemaResponse.Schema.ValidateImplementation(ctx); diagnostics.HasError() {
 		t.Fatalf("Schema validation failed: %+v", diagnostics)
 	}
-}
-
-func testGroupMemberConfig() string {
-	return fmt.Sprintf(`
-%s
-
-resource "conjur_membership" "test" {
-  group_id    = %q
-  member_kind = %q
-  member_id   = %q
-}
-`, providerApiConfig,
-		os.Getenv("TF_CONJUR_GROUP_ID"),
-		os.Getenv("TF_CONJUR_MEMBER_KIND"),
-		os.Getenv("TF_CONJUR_MEMBER_ID"),
-	)
 }

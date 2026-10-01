@@ -21,6 +21,21 @@ func branchQualifiedID(branch, name string) string {
 	return branch + "/" + name
 }
 
+// formatSafeID builds the resource id and import id, "<type>/<name>".
+func formatSafeID(safeType, name string) string {
+	return safeType + "/" + name
+}
+
+// parseSafeID splits an import id on the first '/'. A type never contains '/'; the name may.
+// Only the shape is checked here; the server validates everything else.
+func parseSafeID(id string) (string, string, error) {
+	safeType, name, found := strings.Cut(id, "/")
+	if !found || safeType == "" || name == "" {
+		return "", "", fmt.Errorf(`expected "<type>/<name>", e.g. "static/my-safe"`)
+	}
+	return safeType, name, nil
+}
+
 // joinPath returns "<parent>/<leaf>" with surrounding slashes trimmed from both parts, or just leaf when parent is empty.
 func joinPath(parent, leaf string) string {
 	parent = strings.Trim(parent, "/")

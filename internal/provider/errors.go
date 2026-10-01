@@ -30,6 +30,18 @@ func isNotFoundErr(err error) bool {
 	return false
 }
 
+// isConflictErr reports whether err is a 409 Conflict from the Conjur API, e.g. creating a resource that already exists.
+func isConflictErr(err error) bool {
+	var conjurErr *response.ConjurError
+	return errors.As(err, &conjurErr) && conjurErr.Code == http.StatusConflict
+}
+
+// isForbiddenErr reports whether err is a 403 Forbidden from the Conjur API.
+func isForbiddenErr(err error) bool {
+	var conjurErr *response.ConjurError
+	return errors.As(err, &conjurErr) && conjurErr.Code == http.StatusForbidden
+}
+
 // isResponseDecodeErr reports whether err is a JSON decoding error from parsing an API response body. conjur-api-go only decodes the body of a 2xx response, so for its calls such an error means the request was applied server-side. Don't use it with the generated SWA client, which also decodes error response bodies.
 func isResponseDecodeErr(err error) bool {
 	var syntaxErr *json.SyntaxError

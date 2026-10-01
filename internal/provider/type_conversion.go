@@ -22,6 +22,18 @@ func mapAsStringMap(ctx context.Context, m types.Map, diagnostics *diag.Diagnost
 	return result
 }
 
+// stringMapAsMap is the reverse of mapAsStringMap: it converts a map[string]string to a types.Map of strings, returning
+// fallback when m is nil. A non-nil empty map converts to an empty types.Map. Any diagnostics from the element conversion
+// are appended to diagnostics.
+func stringMapAsMap(ctx context.Context, m map[string]string, fallback types.Map, diagnostics *diag.Diagnostics) types.Map {
+	if m == nil {
+		return fallback
+	}
+	result, d := types.MapValueFrom(ctx, types.StringType, m)
+	diagnostics.Append(d...)
+	return result
+}
+
 // listAsStrings is the types.List counterpart to mapAsStringMap.
 func listAsStrings(ctx context.Context, l types.List, diagnostics *diag.Diagnostics) []string {
 	if l.IsNull() || l.IsUnknown() {

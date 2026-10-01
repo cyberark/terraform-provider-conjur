@@ -184,6 +184,33 @@ func TestChangedPtr(t *testing.T) {
 	assert.Same(t, &one, changedPtr(&one, nil), "value with no prior state is kept")
 }
 
+func TestStringMapAsMap(t *testing.T) {
+	nullMap := types.MapNull(types.StringType)
+	emptyMap := types.MapValueMust(types.StringType, map[string]attr.Value{})
+	tests := []struct {
+		name     string
+		input    map[string]string
+		fallback types.Map
+		expected types.Map
+	}{
+		{name: "nil uses null fallback", input: nil, fallback: nullMap, expected: nullMap},
+		{name: "nil uses empty fallback", input: nil, fallback: emptyMap, expected: emptyMap},
+		{name: "empty map is empty, not fallback", input: map[string]string{}, fallback: nullMap, expected: emptyMap},
+		{name: "values converted", input: map[string]string{"a": "1", "b": ""}, fallback: nullMap, expected: types.MapValueMust(types.StringType, map[string]attr.Value{"a": types.StringValue("1"), "b": types.StringValue("")})},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var diags diag.Diagnostics
+
+			got := stringMapAsMap(context.Background(), tt.input, tt.fallback, &diags)
+
+			assert.False(t, diags.HasError(), "unexpected diagnostics: %v", diags)
+			assert.True(t, tt.expected.Equal(got), "expected %v, got %v", tt.expected, got)
+		})
+	}
+}
+
 // Unknown or null nested blocks (e.g. built by a dynamic expression that isn't
 // resolved until apply) must decode to "nothing yet" rather than an error.
 func TestNestedModelHelpers_NullAndUnknown(t *testing.T) {

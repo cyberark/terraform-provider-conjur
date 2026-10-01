@@ -23,23 +23,27 @@ type ClientV2 interface {
 	CreateBranch(conjurapi.Branch) (*conjurapi.Branch, error)
 	CreateGroup(conjurapi.Group) (*conjurapi.Group, error)
 	CreateIssuer(conjurapi.Issuer) (conjurapi.Issuer, error)
+	CreateSafe(conjurapi.Safe) (*conjurapi.Safe, error)
 	CreateStaticSecret(conjurapi.StaticSecret) (*conjurapi.StaticSecretResponse, error)
 	CreateWorkload(conjurapi.Workload) ([]byte, error)
 	DeleteAuthenticator(string, string) error
-	DeleteBranch(string) ([]byte, error)
+	DeleteBranch(string) error
 	DeleteGroup(string) error
 	DeleteGroupAnnotation(string, string) error
 	DeleteIssuer(string, bool) error
+	DeleteSafe(string, string) error
 	DeleteWorkload(string) ([]byte, error)
 	EnableAuthenticator(string, string, bool) error
 	GetAuthenticator(string, string) (*conjurapi.AuthenticatorResponse, error)
 	GetConfig() conjurapi.Config
+	GetSafe(string, string) (*conjurapi.Safe, error)
 	GetStaticSecretDetails(string) (*conjurapi.StaticSecretResponse, error)
 	Issuer(string) (conjurapi.Issuer, error)
 	LoadPolicy(conjurapi.PolicyMode, string, io.Reader) (*conjurapi.PolicyResponse, error)
 	ReadBranch(string) (*conjurapi.Branch, error)
 	ReadGroup(string) (*conjurapi.Group, error)
 	RemoveGroupMember(string, conjurapi.GroupMember) ([]byte, error)
+	ReplaceSafe(conjurapi.Safe) (*conjurapi.Safe, error)
 	RetrieveSecret(string) ([]byte, error)
 	RetrieveSecretWithVersion(string, int) ([]byte, error)
 	RoleExists(string) (bool, error)

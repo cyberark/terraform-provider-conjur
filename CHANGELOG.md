@@ -5,17 +5,22 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-### Changed
-- `conjur_issuer`: when a create succeeds but its response can't be parsed, the error now gives the exact `terraform import` command for the created issuer.
-- `conjur_group` (SaaS): destroying a group that no longer exists now reports the same "Group Not Found" warning as other resources instead of "Group Already Absent".
-
 ### Added
+- Support for managing V2 safes via the `conjur_safe` resource (SaaS only).
 - `conjur_policy_branch`, `conjur_membership` and the `conjur_swa_*` resources now warn when a refresh removes a resource from the state because it no longer exists in Secrets Manager.
 - The `conjur_swa_*` resources now warn when a destroy finds the resource already deleted.
+
+### Changed
+- Updated conjur-api-go to v0.17.0.
+- `conjur_issuer`: when a create succeeds but its response can't be parsed, the error now gives the exact `terraform import` command for the created issuer.
+- `conjur_group` (SaaS): destroying a group that no longer exists now reports the same "Group Not Found" warning as other resources instead of "Group Already Absent".
+- `conjur_group` delete on SaaS of an already absent group now warns with the summary `Group Not Found` (was `Group Already Absent`) and the shared already-deleted wording.
+- `conjur_policy_branch`, `conjur_membership` and the `conjur_swa_*` resources now warn when a read removes the resource from state because it no longer exists, and the `conjur_swa_*` resources also warn when a delete finds the resource already gone (404).
 
 ### Fixed
 - `conjur_secret`, `conjur_authenticator`, `conjur_policy_branch`, `conjur_group` (SaaS) and `conjur_membership` now report a create whose response couldn't be parsed as having succeeded, with the `terraform import` command to bring the created object under management, instead of a generic failure that left it untracked.
 - `conjur_membership` import error and `id` description now show the expected ID format as `group_id:member_kind:member_id` (was `group_id|member_kind|member_id`).
+- `conjur_membership` read no longer silently removes the membership from state on non-404 API errors (e.g. transient 5xx or 403); it now reports an error and keeps the state.
 
 ## [0.9.15] - 2026-10-20
 ### Fixed

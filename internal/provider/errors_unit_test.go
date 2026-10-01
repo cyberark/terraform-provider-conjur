@@ -59,6 +59,46 @@ func TestIsResponseDecodeErr(t *testing.T) {
 	}
 }
 
+func TestIsConflictErr(t *testing.T) {
+	tests := []struct {
+		name     string
+		err      error
+		expected bool
+	}{
+		{name: "nil error", err: nil, expected: false},
+		{name: "409", err: &response.ConjurError{Code: http.StatusConflict}, expected: true},
+		{name: "wrapped 409", err: fmt.Errorf("x: %w", &response.ConjurError{Code: http.StatusConflict}), expected: true},
+		{name: "other code", err: &response.ConjurError{Code: http.StatusNotFound}, expected: false},
+		{name: "plain error", err: errors.New("409 conflict"), expected: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, isConflictErr(tt.err))
+		})
+	}
+}
+
+func TestIsForbiddenErr(t *testing.T) {
+	tests := []struct {
+		name     string
+		err      error
+		expected bool
+	}{
+		{name: "nil error", err: nil, expected: false},
+		{name: "403", err: &response.ConjurError{Code: http.StatusForbidden}, expected: true},
+		{name: "wrapped 403", err: fmt.Errorf("x: %w", &response.ConjurError{Code: http.StatusForbidden}), expected: true},
+		{name: "other code", err: &response.ConjurError{Code: http.StatusNotFound}, expected: false},
+		{name: "plain error", err: errors.New("403 forbidden"), expected: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, isForbiddenErr(tt.err))
+		})
+	}
+}
+
 func TestSanitizeServerText(t *testing.T) {
 	tests := []struct {
 		name     string
