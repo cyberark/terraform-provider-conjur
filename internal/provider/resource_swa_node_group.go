@@ -268,6 +268,12 @@ func (r *NodeGroupResource) Update(ctx context.Context, req resource.UpdateReque
 		return
 	}
 
+	var state NodeGroupResourceModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	updateReq := swaclient.PatchNodeGroupJSONRequestBody{}
 	if !plan.Description.IsNull() {
 		updateReq.Description = new(plan.Description.ValueString())
@@ -279,19 +285,17 @@ func (r *NodeGroupResource) Update(ctx context.Context, req resource.UpdateReque
 		return
 	}
 	if wc != nil {
+		// PATCH leaves an omitted workload_registration_policies unchanged, so a list
+		// removed from the configuration must be cleared with an explicit empty array.
+		if wc.WorkloadRegistrationPolicies == nil && hadWorkloadRegistrationPolicies(ctx, state.WorkloadConfiguration) {
+			wc.WorkloadRegistrationPolicies = &[]string{}
+		}
 		updateReq.WorkloadConfiguration = wc
-	} else {
+	} else if !state.WorkloadConfiguration.IsNull() {
 		// When workload_configuration is removed from config, send an empty object to
 		// signal a reset to server defaults. Only do this if it was previously set in
 		// state so we don't send unnecessary payloads on unrelated updates.
-		var state NodeGroupResourceModel
-		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
-		if resp.Diagnostics.HasError() {
-			return
-		}
-		if !state.WorkloadConfiguration.IsNull() {
-			updateReq.WorkloadConfiguration = &swaclient.WorkloadConfiguration{}
-		}
+		updateReq.WorkloadConfiguration = &swaclient.WorkloadConfiguration{}
 	}
 
 	params := &swaclient.PatchNodeGroupParams{Accept: swaclient.ApplicationxSecretsmgrV2Json}
@@ -381,4 +385,12 @@ func syncWorkloadConfigFromResponse(ctx context.Context, model *NodeGroupResourc
 	model.WorkloadConfiguration = obj
 
 	return diags
+}
+
+// hadWorkloadRegistrationPolicies reports whether the prior workload_configuration state
+// held a non-empty workload_registration_policies list.
+func hadWorkloadRegistrationPolicies(ctx context.Context, wcObj types.Object) bool {
+	var diags diag.Diagnostics
+	wc := modelFromObject[WorkloadConfigurationModel](ctx, wcObj, &diags)
+	return wc != nil && !diags.HasError() && isSet(wc.WorkloadRegistrationPolicies) && len(wc.WorkloadRegistrationPolicies.Elements()) > 0
 }
