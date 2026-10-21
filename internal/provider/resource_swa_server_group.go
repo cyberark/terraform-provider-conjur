@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -62,6 +63,12 @@ type AttestationModel struct {
 	GeminiEnterprise  types.Object `tfsdk:"gemini_enterprise"`
 	AwsIid            types.Object `tfsdk:"aws_iid"`
 	K8sJwt            types.Object `tfsdk:"k8s_jwt"`
+}
+
+// isEmpty reports whether no attestation method is set.
+func (a AttestationModel) isEmpty() bool {
+	return a.X509Pop.IsNull() && a.K8sPsat.IsNull() && a.GcpServiceAccount.IsNull() &&
+		a.GeminiEnterprise.IsNull() && a.AwsIid.IsNull() && a.K8sJwt.IsNull()
 }
 
 type X509PopModel struct {
@@ -587,6 +594,14 @@ func updateAttestationFromResponse(ctx context.Context, model *ServerGroupResour
 		attestation.K8sJwt = obj
 	}
 
+	// A server group created without attestation comes back with an empty attestation
+	// object. Collapse that to null when the prior value was null (config omitted the
+	// block or the resource was just imported), otherwise every plan shows a perpetual
+	// `attestation = {} -> null` diff.
+	if model.Attestation.IsNull() && attestation.isEmpty() {
+		return diags
+	}
+
 	attObj, objDiags := types.ObjectValueFrom(ctx, attestationAttrTypes(), attestation)
 	diags.Append(objDiags...)
 	model.Attestation = attObj
@@ -818,6 +833,17 @@ func (r *ServerGroupResource) Schema(_ context.Context, _ resource.SchemaRequest
 				MarkdownDescription: "Node attestation configuration. Optionally specify any of x509pop, k8s_psat, gcp_service_account, gemini_enterprise, aws_iid, or k8s_jwt; omit entirely for a server group with no attestation.",
 				Optional:            true,
 				Attributes:          attestationNestedAttributes(),
+				PlanModifiers: []planmodifier.Object{
+					// PATCH treats an omitted attestation as "leave unchanged", so the API
+					// has no way to clear one in place.
+					objectplanmodifier.RequiresReplaceIf(
+						func(_ context.Context, req planmodifier.ObjectRequest, resp *objectplanmodifier.RequiresReplaceIfFuncResponse) {
+							resp.RequiresReplace = req.ConfigValue.IsNull() && !req.StateValue.IsNull()
+						},
+						"Replaces the server group when attestation is removed from the configuration.",
+						"Replaces the server group when `attestation` is removed from the configuration.",
+					),
+				},
 			},
 			// node_attestation was the attribute name used prior to this provider's
 			// initial release; it was renamed to `attestation` before release and has
@@ -1032,6 +1058,17 @@ func (r *ServerGroupResource) Update(ctx context.Context, req resource.UpdateReq
 
 	if !plan.Description.IsNull() {
 		updateReq.Description = new(plan.Description.ValueString())
+	} else {
+		// PATCH leaves an omitted description unchanged, so clearing one that was
+		// removed from the configuration needs an explicit empty string.
+		var state ServerGroupResourceModel
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if !state.Description.IsNull() {
+			updateReq.Description = new("")
+		}
 	}
 
 	attestationModel := modelFromObject[AttestationModel](ctx, plan.Attestation, &resp.Diagnostics)
