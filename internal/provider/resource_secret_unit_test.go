@@ -2,12 +2,16 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
+	"github.com/cyberark/conjur-api-go/conjurapi/response"
 	"github.com/cyberark/terraform-provider-conjur/internal/conjur/api/mocks"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -15,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
 
@@ -134,6 +139,75 @@ func TestSecretResource_Create(t *testing.T) {
 
 			assertDiagOutcome(t, resp.Diagnostics, tt.expectedError, tt.errorContains)
 
+			mockV2.AssertExpectations(t)
+		})
+	}
+}
+
+// TestSecretResource_Create_ParseFailureAddsReconcileHint verifies that a create whose response can't be decoded tells the user to import the secret, while other errors keep the generic message.
+func TestSecretResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
+	var decoded conjurapi.StaticSecretResponse
+	syntaxErr := json.Unmarshal([]byte("<html>"), &decoded)
+	typeErr := json.Unmarshal([]byte(`{"name":1}`), &decoded)
+	assert.IsType(t, &json.SyntaxError{}, syntaxErr)
+	assert.IsType(t, &json.UnmarshalTypeError{}, typeErr)
+	tests := []struct {
+		name          string
+		createErr     error
+		errorContains []string
+	}{
+		{name: "response body is not JSON", createErr: syntaxErr, errorContains: []string{`The create request for secret "data/test/db-password" succeeded, but the response could not be parsed`, "import it with `terraform import <resource address> \"data/test/db-password\"`, or delete it", syntaxErr.Error()}},
+		{name: "response body has the wrong JSON types", createErr: typeErr, errorContains: []string{`The create request for secret "data/test/db-password" succeeded, but the response could not be parsed`, "import it with `terraform import <resource address> \"data/test/db-password\"`, or delete it", typeErr.Error()}},
+		{name: "server error keeps the generic message", createErr: &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}, errorContains: []string{"Unable to create secret, got error"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := SecretResourceModel{Name: types.StringValue("db-password"), Branch: types.StringValue("/data/test")}
+			mockV2 := mocks.NewMockClientV2(t)
+			mockV2.On("CreateStaticSecret", mock.Anything).Return(nil, tt.createErr)
+
+			ctx := context.Background()
+			req := resource.CreateRequest{Plan: tfsdk.Plan{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getSecretTestSchema()}, Config: buildConfigFromModel(data)}
+			req.Plan.Set(ctx, &data)
+			resp := &resource.CreateResponse{State: tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getSecretTestSchema()}}
+
+			(&SecretResource{client: mockV2}).Create(ctx, req, resp)
+
+			assert.Len(t, resp.Diagnostics.Errors(), 1)
+			for _, s := range tt.errorContains {
+				assertDiagContains(t, resp.Diagnostics, s)
+			}
+			var conjurError *response.ConjurError
+			if errors.As(tt.createErr, &conjurError) {
+				assert.NotContains(t, resp.Diagnostics.Errors()[0].Detail(), "succeeded, but the response could not be parsed")
+			}
+			assert.True(t, resp.State.Raw.IsNull())
+			mockV2.AssertExpectations(t)
+		})
+	}
+}
+
+// TestSecretResource_Create_ParseFailureHintNormalizesBranch verifies that the import hint uses the normalized branch, so surrounding slashes or whitespace never produce a "//" in the suggested import ID.
+func TestSecretResource_Create_ParseFailureHintNormalizesBranch(t *testing.T) {
+	var decoded conjurapi.StaticSecretResponse
+	syntaxErr := json.Unmarshal([]byte("<html>"), &decoded)
+	for _, branch := range []string{"data/test", "data/test/", "/data/test/", " /data/test "} {
+		t.Run(branch, func(t *testing.T) {
+			data := SecretResourceModel{Name: types.StringValue("db-password"), Branch: types.StringValue(branch)}
+			mockV2 := mocks.NewMockClientV2(t)
+			mockV2.On("CreateStaticSecret", mock.Anything).Return(nil, syntaxErr)
+
+			ctx := context.Background()
+			req := resource.CreateRequest{Plan: tfsdk.Plan{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getSecretTestSchema()}, Config: buildConfigFromModel(data)}
+			req.Plan.Set(ctx, &data)
+			resp := &resource.CreateResponse{State: tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getSecretTestSchema()}}
+
+			(&SecretResource{client: mockV2}).Create(ctx, req, resp)
+
+			assert.Len(t, resp.Diagnostics.Errors(), 1)
+			assertDiagContains(t, resp.Diagnostics, "import it with `terraform import <resource address> \"data/test/db-password\"`, or delete it")
+			assert.NotContains(t, resp.Diagnostics.Errors()[0].Detail(), "//")
 			mockV2.AssertExpectations(t)
 		})
 	}

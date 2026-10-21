@@ -2,10 +2,13 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
+	"github.com/cyberark/conjur-api-go/conjurapi/response"
 	"github.com/cyberark/terraform-provider-conjur/internal/conjur/api/mocks"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -96,13 +99,69 @@ func TestMembershipResource_Create(t *testing.T) {
 	}
 }
 
+// TestMembershipResource_Create_ParseFailureAddsReconcileHint verifies that when AddGroupMember succeeds server-side but its response can't be parsed, no state is saved and the error tells the user to import or delete the membership.
+func TestMembershipResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
+	var decoded conjurapi.GroupMember
+	syntaxErr := json.Unmarshal([]byte("<html>"), &decoded)
+	typeErr := json.Unmarshal([]byte(`{"id":1}`), &decoded)
+	assert.IsType(t, &json.SyntaxError{}, syntaxErr)
+	assert.IsType(t, &json.UnmarshalTypeError{}, typeErr)
+	tests := []struct {
+		name        string
+		addErr      error
+		expectParse bool
+	}{
+		{name: "response body is not JSON", addErr: syntaxErr, expectParse: true},
+		{name: "response body has the wrong JSON types", addErr: typeErr, expectParse: true},
+		{name: "server error keeps generic error", addErr: &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockClientV2 := mocks.NewMockClientV2(t)
+			mockClientV2.On("AddGroupMember", "data/test/test-users", conjurapi.GroupMember{ID: "data/test/bob", Kind: "user"}).Return(nil, tt.addErr)
+			r := &membershipResource{client: mockClientV2}
+			req := resource.CreateRequest{Plan: tfsdk.Plan{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getMembershipTestSchema()}}
+			resp := &resource.CreateResponse{State: tfsdk.State{Raw: tftypes.NewValue(getMembershipTestSchema().Type().TerraformType(context.Background()), nil), Schema: getMembershipTestSchema()}}
+			ctx := context.Background()
+			req.Plan.Set(ctx, &membershipResourceModel{ID: types.StringUnknown(), GroupID: types.StringValue("data/test/test-users"), MemberKind: types.StringValue("user"), MemberID: types.StringValue("data/test/bob")})
+
+			r.Create(ctx, req, resp)
+
+			if assert.Len(t, resp.Diagnostics.Errors(), 1) {
+				detail := resp.Diagnostics.Errors()[0].Detail()
+				if tt.expectParse {
+					assert.Contains(t, detail, "succeeded, but the response could not be parsed")
+					assert.Contains(t, detail, "terraform import <resource address> \"data/test/test-users:user:data/test/bob\"")
+					assert.Contains(t, detail, tt.addErr.Error())
+				} else {
+					assert.Equal(t, "Failed to add group member", resp.Diagnostics.Errors()[0].Summary())
+					assert.NotContains(t, detail, "succeeded, but the response could not be parsed")
+				}
+			}
+			assert.True(t, resp.State.Raw.IsNull())
+			mockClientV2.AssertExpectations(t)
+		})
+	}
+}
+
+func TestMembershipResource_ImportState_InvalidID(t *testing.T) {
+	r := &membershipResource{}
+	resp := &resource.ImportStateResponse{State: tfsdk.State{Raw: tftypes.NewValue(getMembershipTestSchema().Type().TerraformType(context.Background()), nil), Schema: getMembershipTestSchema()}}
+
+	r.ImportState(context.Background(), resource.ImportStateRequest{ID: "invalid"}, resp)
+
+	assertDiagOutcome(t, resp.Diagnostics, true, "Expected format: group_id:member_kind:member_id")
+}
+
 func TestMembershipResource_Read(t *testing.T) {
 	tests := []struct {
-		name          string
-		data          membershipResourceModel
-		setupMock     func(*mocks.MockClientV2)
-		expectedError bool
-		shouldRemove  bool
+		name           string
+		data           membershipResourceModel
+		setupMock      func(*mocks.MockClientV2)
+		expectedError  bool
+		shouldRemove   bool
+		warningSummary string
 	}{
 		{
 			name: "membership exists",
@@ -118,7 +177,7 @@ func TestMembershipResource_Read(t *testing.T) {
 				}
 				mockClient.On("GetConfig").Return(config)
 				mockClient.On("RoleMemberships", "conjur:user:data/test/bob").Return(
-					[]map[string]interface{}{
+					[]map[string]any{
 						{"roleid": "conjur:group:data/test/test-users"},
 						{"roleid": "conjur:group:data/test/other-group"},
 					},
@@ -142,7 +201,7 @@ func TestMembershipResource_Read(t *testing.T) {
 				}
 				mockClient.On("GetConfig").Return(config)
 				mockClient.On("RoleMemberships", "conjur:user:data/test/alice").Return(
-					[]map[string]interface{}{
+					[]map[string]any{
 						{"role": "conjur:group:data/test/test-users"},
 					},
 					nil,
@@ -165,7 +224,7 @@ func TestMembershipResource_Read(t *testing.T) {
 				}
 				mockClient.On("GetConfig").Return(config)
 				mockClient.On("RoleMemberships", "conjur:host:data/test/server1").Return(
-					[]map[string]interface{}{
+					[]map[string]any{
 						{"id": "conjur:group:data/test/test-users"},
 					},
 					nil,
@@ -188,14 +247,15 @@ func TestMembershipResource_Read(t *testing.T) {
 				}
 				mockClient.On("GetConfig").Return(config)
 				mockClient.On("RoleMemberships", "conjur:user:data/test/charlie").Return(
-					[]map[string]interface{}{
+					[]map[string]any{
 						{"roleid": "conjur:group:data/test/other-group"},
 					},
 					nil,
 				)
 			},
-			expectedError: false,
-			shouldRemove:  true,
+			expectedError:  false,
+			shouldRemove:   true,
+			warningSummary: "Membership Not Found",
 		},
 		{
 			name: "API error - removes from state",
@@ -232,7 +292,7 @@ func TestMembershipResource_Read(t *testing.T) {
 				}
 				mockClient.On("GetConfig").Return(config)
 				mockClient.On("RoleMemberships", "conjur:user:data/test/frank").Return(
-					[]map[string]interface{}{
+					[]map[string]any{
 						{"roleid": "conjur:group:data/test/test-users"},
 					},
 					nil,
@@ -274,6 +334,7 @@ func TestMembershipResource_Read(t *testing.T) {
 				assert.True(t, resp.Diagnostics.HasError())
 			} else {
 				assert.False(t, resp.Diagnostics.HasError())
+				assertWarningSummary(t, resp.Diagnostics, tt.warningSummary)
 
 				if tt.shouldRemove {
 					// State should be removed

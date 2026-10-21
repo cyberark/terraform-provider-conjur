@@ -49,3 +49,88 @@ func TestDoSWARequest_MismatchAgainstMultipleWant(t *testing.T) {
 	assertDiagContains(t, diags, "Error deleting trust domain")
 	assertDiagContains(t, diags, "API returned status 500")
 }
+
+func TestDoSWADelete(t *testing.T) {
+	tests := []struct {
+		name           string
+		statusCode     int
+		wantOK         bool
+		warningSummary string
+		errorContains  string
+	}{
+		{name: "204 is a plain success", statusCode: http.StatusNoContent, wantOK: true},
+		{name: "404 succeeds with a warning", statusCode: http.StatusNotFound, wantOK: true, warningSummary: "Trust Domain Not Found"},
+		{name: "500 is an error", statusCode: http.StatusInternalServerError, wantOK: false, errorContains: "API returned status 500"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var diags diag.Diagnostics
+
+			ok := doSWADelete("trust domain", "prod.example.org", tt.statusCode, []byte("boom"), &diags)
+
+			assert.Equal(t, tt.wantOK, ok)
+			assertDiagOutcome(t, diags, tt.errorContains != "", tt.errorContains)
+			assertWarningSummary(t, diags, tt.warningSummary)
+			if tt.errorContains != "" {
+				assert.Len(t, diags, 1)
+				assertDiagContains(t, diags, "Error deleting trust domain")
+			}
+			if tt.warningSummary != "" {
+				assertWarningContains(t, diags, `"prod.example.org"`)
+			}
+		})
+	}
+}
+
+func TestSplitSWAID(t *testing.T) {
+	tests := []struct {
+		name          string
+		id            string
+		expectedParts int
+		format        string
+		want          []string
+		wantErr       string
+	}{
+		{
+			name:          "two parts",
+			id:            "prod.example.com/my-sg",
+			expectedParts: 2,
+			format:        "trust_domain_name/server_group_name",
+			want:          []string{"prod.example.com", "my-sg"},
+		},
+		{
+			name:          "three parts",
+			id:            "prod.example.com/my-sg/my-server",
+			expectedParts: 3,
+			format:        "trust_domain_name/server_group_name/server_name",
+			want:          []string{"prod.example.com", "my-sg", "my-server"},
+		},
+		{
+			name:          "last part containing slashes is preserved",
+			id:            "prod.example.com/extra/slashes",
+			expectedParts: 2,
+			format:        "trust_domain_name/server_group_name",
+			want:          []string{"prod.example.com", "extra/slashes"},
+		},
+		{
+			name:          "too few parts",
+			id:            "prod.example.com/my-sg",
+			expectedParts: 3,
+			format:        "trust_domain_name/server_group_name/server_name",
+			wantErr:       "expected format: trust_domain_name/server_group_name/server_name, got: prod.example.com/my-sg",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parts, err := splitSWAID(tt.id, tt.expectedParts, tt.format)
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, parts)
+		})
+	}
+}

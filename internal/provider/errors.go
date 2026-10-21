@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,12 +23,18 @@ func isNotFoundErr(err error) bool {
 		return false
 	}
 
-	var conjurErr *response.ConjurError
-	if errors.As(err, &conjurErr) {
+	if conjurErr, ok := errors.AsType[*response.ConjurError](err); ok {
 		return conjurErr.Code == http.StatusNotFound
 	}
 
 	return false
+}
+
+// isResponseDecodeErr reports whether err is a JSON decoding error from parsing an API response body. conjur-api-go only decodes the body of a 2xx response, so for its calls such an error means the request was applied server-side. Don't use it with the generated SWA client, which also decodes error response bodies.
+func isResponseDecodeErr(err error) bool {
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	return errors.As(err, &syntaxErr) || errors.As(err, &typeErr)
 }
 
 // isSuccessStatus reports whether an HTTP status code is in the 2xx success range.
@@ -85,8 +92,7 @@ func formatServerIDs(ids []string) string {
 // serverErrorDetail formats an error returned by the Conjur API for a diagnostic. The message is
 // sanitized with sanitizeServerText, and the HTTP status code is included when available.
 func serverErrorDetail(err error) string {
-	var conjurErr *response.ConjurError
-	if errors.As(err, &conjurErr) {
+	if conjurErr, ok := errors.AsType[*response.ConjurError](err); ok {
 		return fmt.Sprintf("status %d: %s", conjurErr.Code, sanitizeServerText(conjurErr.Error()))
 	}
 	return sanitizeServerText(err.Error())

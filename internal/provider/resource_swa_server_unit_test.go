@@ -481,11 +481,12 @@ func TestServerResource_Create(t *testing.T) {
 
 func TestServerResource_Delete(t *testing.T) {
 	tests := []struct {
-		name          string
-		data          ServerResourceModel
-		setupMock     func(*swamocks.MockClientWithResponsesInterface)
-		expectedError bool
-		errorContains string
+		name           string
+		data           ServerResourceModel
+		setupMock      func(*swamocks.MockClientWithResponsesInterface)
+		expectedError  bool
+		errorContains  string
+		warningSummary string
 	}{
 		{
 			name: "successful deletion",
@@ -535,7 +536,8 @@ func TestServerResource_Delete(t *testing.T) {
 						HTTPResponse: makeHTTPResponse(http.StatusNotFound),
 					}, nil)
 			},
-			expectedError: false,
+			expectedError:  false,
+			warningSummary: "Server Not Found",
 		},
 		{
 			name: "invalid ID format",
@@ -638,6 +640,7 @@ func TestServerResource_Delete(t *testing.T) {
 				}
 			} else {
 				assert.False(t, resp.Diagnostics.HasError())
+				assertWarningSummary(t, resp.Diagnostics, tt.warningSummary)
 			}
 		})
 	}
@@ -995,12 +998,13 @@ func TestServerResource_ValidateConfig(t *testing.T) {
 
 func TestServerResource_Read(t *testing.T) {
 	tests := []struct {
-		name          string
-		data          ServerResourceModel
-		setupMock     func(*swamocks.MockClientWithResponsesInterface)
-		expectedError bool
-		shouldRemove  bool
-		errorContains string
+		name           string
+		data           ServerResourceModel
+		setupMock      func(*swamocks.MockClientWithResponsesInterface)
+		expectedError  bool
+		shouldRemove   bool
+		errorContains  string
+		warningSummary string
 	}{
 		{
 			name: "successful read refreshes state from API",
@@ -1054,8 +1058,9 @@ func TestServerResource_Read(t *testing.T) {
 				m.On("GetServerWithResponse", context.Background(), "prod.example.org", "prod-servers", "missing-server", &swaclient.GetServerParams{Accept: swaclient.ApplicationxSecretsmgrV2Json}).
 					Return(&swaclient.GetServerResponse{HTTPResponse: makeHTTPResponse(http.StatusNotFound)}, nil)
 			},
-			expectedError: false,
-			shouldRemove:  true,
+			expectedError:  false,
+			shouldRemove:   true,
+			warningSummary: "Server Not Found",
 		},
 		{
 			name: "invalid ID format",
@@ -1142,6 +1147,7 @@ func TestServerResource_Read(t *testing.T) {
 				}
 			} else {
 				assert.False(t, resp.Diagnostics.HasError())
+				assertWarningSummary(t, resp.Diagnostics, tt.warningSummary)
 				if tt.shouldRemove {
 					assert.True(t, resp.State.Raw.IsNull(), "expected resource to be removed from state")
 				} else {

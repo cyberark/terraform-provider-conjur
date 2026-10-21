@@ -2,6 +2,7 @@ package provider
 
 import (
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,6 +31,17 @@ func doSWARequest(op string, statusCode int, body []byte, diags *diag.Diagnostic
 	summary, detail := apiStatusError(op, statusCode, body)
 	diags.AddError(summary, detail)
 	return false
+}
+
+// doSWADelete accepts 204, and 404 with an already-deleted warning. It reports false when the caller should return.
+func doSWADelete(noun, id string, statusCode int, body []byte, diags *diag.Diagnostics) bool {
+	if !doSWARequest("deleting "+noun, statusCode, body, diags, http.StatusNoContent, http.StatusNotFound) {
+		return false
+	}
+	if statusCode == http.StatusNotFound {
+		AddAlreadyDeletedWarning(diags, noun, id)
+	}
+	return true
 }
 
 // requireSWAResponseBody reports whether body is non-nil. On nil it appends

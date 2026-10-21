@@ -31,7 +31,7 @@ resource "conjur_membership" "my_group_membership" {
 
 ### Read-Only
 
-- `id` (String) Internal ID in format 'group_id|member_kind|member_id'
+- `id` (String) Internal ID in format 'group_id:member_kind:member_id'
 
 ## Import
 

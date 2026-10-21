@@ -2,6 +2,8 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -272,6 +274,52 @@ func TestGroupResource_Create(t *testing.T) {
 			} else {
 				assertWarningContains(t, resp.Diagnostics, tt.warningContains)
 			}
+			mockV2.AssertExpectations(t)
+		})
+	}
+}
+
+// TestGroupResource_Create_ParseFailureAddsReconcileHint verifies that when CreateGroup succeeds server-side on SaaS but its response can't be decoded, no state is saved and the error tells the user to import or delete the group, while other errors keep the generic message.
+func TestGroupResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
+	var decoded conjurapi.Group
+	syntaxErr := json.Unmarshal([]byte("<html>"), &decoded)
+	typeErr := json.Unmarshal([]byte(`{"name":1}`), &decoded)
+	require.IsType(t, &json.SyntaxError{}, syntaxErr)
+	require.IsType(t, &json.UnmarshalTypeError{}, typeErr)
+	tests := []struct {
+		name          string
+		createErr     error
+		errorContains []string
+	}{
+		{name: "response body is not JSON", createErr: syntaxErr, errorContains: []string{"succeeded, but the response could not be parsed", "terraform import <resource address> \"data/test/developers\"", syntaxErr.Error()}},
+		{name: "response body has the wrong JSON types", createErr: typeErr, errorContains: []string{"succeeded, but the response could not be parsed", "terraform import <resource address> \"data/test/developers\"", typeErr.Error()}},
+		{name: "server error keeps the generic message", createErr: &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}, errorContains: []string{"Unable to create group: status 500"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+			mockV2.On("GetConfig").Return(saasBackendConfig)
+			mockV2.On("CreateGroup", mock.Anything).Return(nil, tt.createErr)
+
+			r := &GroupResource{client: mockV2}
+			ctx := context.Background()
+			data := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("/data/test/"), Owner: types.ObjectNull(groupOwnerAttrTypes)}
+			req := resource.CreateRequest{Plan: tfsdk.Plan{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getGroupTestSchema()}}
+			require.False(t, req.Plan.Set(ctx, &data).HasError())
+			resp := &resource.CreateResponse{State: tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getGroupTestSchema()}}
+
+			r.Create(ctx, req, resp)
+
+			require.Len(t, resp.Diagnostics.Errors(), 1, "%+v", resp.Diagnostics)
+			for _, s := range tt.errorContains {
+				assert.Contains(t, resp.Diagnostics.Errors()[0].Detail(), s)
+			}
+			var conjurError *response.ConjurError
+			if errors.As(tt.createErr, &conjurError) {
+				assert.NotContains(t, resp.Diagnostics.Errors()[0].Detail(), "succeeded, but the response could not be parsed")
+			}
+			assert.True(t, resp.State.Raw.IsNull())
 			mockV2.AssertExpectations(t)
 		})
 	}
@@ -1075,7 +1123,7 @@ func TestGroupResource_Delete(t *testing.T) {
 				mockV2.On("DeleteGroup", "data/test/missing-group").Return(&response.ConjurError{Code: http.StatusNotFound, Message: "404 Not Found"})
 			},
 			expectedError:   false,
-			warningContains: `The group "data/test/missing-group" was not found in Conjur, so there was nothing to delete`,
+			warningContains: `The group "data/test/missing-group" was not found in Conjur anymore`,
 		},
 	}
 
@@ -1184,8 +1232,8 @@ func TestGroupResource_ImportState(t *testing.T) {
 
 		assert.True(t, resp.Diagnostics.HasError())
 		found := false
-		for _, diag := range resp.Diagnostics.Errors() {
-			if contains(diag.Summary(), "Import Not Supported") {
+		for _, diagnostic := range resp.Diagnostics.Errors() {
+			if contains(diagnostic.Summary(), "Import Not Supported") {
 				found = true
 			}
 		}
@@ -1381,9 +1429,9 @@ func TestGroupResource_ModifyPlan(t *testing.T) {
 		backend string
 	}
 	tests := []modifyPlanRun{
-		{backend: "nil client", modifyPlanCase: modifyPlanCase{name: "annotations changed", stateOwner: ownerNull, planOwner: ownerNull, stateAnn: ann("a", "1"), planAnn: ann("a", "2"), wantWarning: "Deployment Type Unknown at Plan Time"}},
-		{backend: "nil client", modifyPlanCase: modifyPlanCase{name: "owner changed", stateOwner: ownerAdmins, planOwner: ownerManagers, stateAnn: annNull, planAnn: annNull, wantWarning: "Deployment Type Unknown at Plan Time"}},
-		{backend: "nil client", modifyPlanCase: modifyPlanCase{name: "owner and annotations unchanged", stateOwner: ownerAdmins, planOwner: ownerAdmins, stateAnn: ann("a", "1"), planAnn: ann("a", "1"), unchanged: true}},
+		{backend: "nil client", name: "annotations changed", stateOwner: ownerNull, planOwner: ownerNull, stateAnn: ann("a", "1"), planAnn: ann("a", "2"), wantWarning: "Deployment Type Unknown at Plan Time"},
+		{backend: "nil client", name: "owner changed", stateOwner: ownerAdmins, planOwner: ownerManagers, stateAnn: annNull, planAnn: annNull, wantWarning: "Deployment Type Unknown at Plan Time"},
+		{backend: "nil client", name: "owner and annotations unchanged", stateOwner: ownerAdmins, planOwner: ownerAdmins, stateAnn: ann("a", "1"), planAnn: ann("a", "1"), unchanged: true},
 	}
 	for _, c := range shared {
 		saasCase := c

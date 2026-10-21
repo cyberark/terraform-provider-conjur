@@ -232,6 +232,7 @@ func (r *NodeGroupResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 	if result.StatusCode() == http.StatusNotFound {
+		AddNotFoundRemovedWarning(&resp.Diagnostics, "node group", state.ID.ValueString())
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -341,7 +342,7 @@ func (r *NodeGroupResource) Delete(ctx context.Context, req resource.DeleteReque
 		resp.Diagnostics.AddError("Error deleting node group", err.Error())
 		return
 	}
-	if !doSWARequest("deleting node group", result.StatusCode(), result.Body, &resp.Diagnostics, http.StatusNoContent, http.StatusNotFound) {
+	if !doSWADelete("node group", state.ID.ValueString(), result.StatusCode(), result.Body, &resp.Diagnostics) {
 		return
 	}
 
