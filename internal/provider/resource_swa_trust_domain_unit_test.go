@@ -469,12 +469,13 @@ func TestTrustDomainResource_Read(t *testing.T) {
 	ctx := context.Background()
 
 	tests := []struct {
-		name          string
-		data          TrustDomainResourceModel
-		setupMock     func(*swamocks.MockClientWithResponsesInterface)
-		expectedError bool
-		shouldRemove  bool
-		errorContains string
+		name           string
+		data           TrustDomainResourceModel
+		setupMock      func(*swamocks.MockClientWithResponsesInterface)
+		expectedError  bool
+		shouldRemove   bool
+		errorContains  string
+		warningSummary string
 	}{
 		{
 			name: "successful read",
@@ -544,8 +545,9 @@ func TestTrustDomainResource_Read(t *testing.T) {
 						HTTPResponse: makeHTTPResponse(http.StatusNotFound),
 					}, nil)
 			},
-			expectedError: false,
-			shouldRemove:  true,
+			expectedError:  false,
+			shouldRemove:   true,
+			warningSummary: "Trust Domain Not Found",
 		},
 		{
 			name: "API error during read",
@@ -625,6 +627,7 @@ func TestTrustDomainResource_Read(t *testing.T) {
 				}
 			} else {
 				assert.False(t, resp.Diagnostics.HasError())
+				assertWarningSummary(t, resp.Diagnostics, tt.warningSummary)
 				if tt.shouldRemove {
 					assert.True(t, resp.State.Raw.IsNull(), "expected resource to be removed from state")
 				} else {
@@ -1004,11 +1007,12 @@ func TestTrustDomainResource_Delete(t *testing.T) {
 	ctx := context.Background()
 
 	tests := []struct {
-		name          string
-		data          TrustDomainResourceModel
-		setupMock     func(*swamocks.MockClientWithResponsesInterface)
-		expectedError bool
-		errorContains string
+		name           string
+		data           TrustDomainResourceModel
+		setupMock      func(*swamocks.MockClientWithResponsesInterface)
+		expectedError  bool
+		errorContains  string
+		warningSummary string
 	}{
 		{
 			name: "successful deletion",
@@ -1040,7 +1044,8 @@ func TestTrustDomainResource_Delete(t *testing.T) {
 						HTTPResponse: makeHTTPResponse(http.StatusNotFound),
 					}, nil)
 			},
-			expectedError: false,
+			expectedError:  false,
+			warningSummary: "Trust Domain Not Found",
 		},
 		{
 			name: "API error during deletion",
@@ -1103,6 +1108,7 @@ func TestTrustDomainResource_Delete(t *testing.T) {
 				}
 			} else {
 				assert.False(t, resp.Diagnostics.HasError())
+				assertWarningSummary(t, resp.Diagnostics, tt.warningSummary)
 			}
 		})
 	}

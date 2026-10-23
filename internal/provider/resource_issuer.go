@@ -3,9 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"math"
 	"regexp"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
@@ -193,7 +191,7 @@ func (r *IssuerResource) Create(ctx context.Context, req resource.CreateRequest,
 	created, err := r.client.CreateIssuer(r.buildIssuerPayload(&data, aws))
 	if err != nil {
 		if isResponseDecodeErr(err) {
-			addIssuerCreatedButUnparsedError(&resp.Diagnostics, data.Id.ValueString(), err)
+			AddCreatedButUnparsedError(&resp.Diagnostics, "issuer", data.Id.ValueString(), err)
 			return
 		}
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create issuer, got error: %s", serverErrorDetail(err)))
@@ -201,7 +199,7 @@ func (r *IssuerResource) Create(ctx context.Context, req resource.CreateRequest,
 	}
 
 	if err := r.parseIssuerResponse(ctx, created, &data); err != nil {
-		addIssuerCreatedButUnparsedError(&resp.Diagnostics, data.Id.ValueString(), err)
+		AddCreatedButUnparsedError(&resp.Diagnostics, "issuer", data.Id.ValueString(), err)
 		return
 	}
 	tflog.Trace(ctx, "created issuer resource")
@@ -222,7 +220,7 @@ func (r *IssuerResource) Read(ctx context.Context, req resource.ReadRequest, res
 	issuer, err := r.client.Issuer(data.Id.ValueString())
 	if err != nil {
 		if isNotFoundErr(err) {
-			resp.Diagnostics.AddWarning("Issuer Not Found", fmt.Sprintf("The issuer %q was not found in Conjur and will be removed from the state. If you did not expect this, please check your Conjur instance to ensure the issuer exists and can be managed by the provider identity.", data.Id.ValueString()))
+			AddNotFoundRemovedWarning(&resp.Diagnostics, "issuer", data.Id.ValueString())
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -257,7 +255,7 @@ func (r *IssuerResource) Update(ctx context.Context, req resource.UpdateRequest,
 	updated, err := r.client.UpdateIssuer(data.Id.ValueString(), r.buildIssuerUpdatePayload(&data, aws))
 	if err != nil {
 		if isResponseDecodeErr(err) {
-			addIssuerUpdatedButUnparsedError(&resp.Diagnostics, data.Id.ValueString(), err)
+			AddUpdatedButUnparsedError(&resp.Diagnostics, "issuer", data.Id.ValueString(), err)
 			return
 		}
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to update issuer, got error: %s", serverErrorDetail(err)))
@@ -265,7 +263,7 @@ func (r *IssuerResource) Update(ctx context.Context, req resource.UpdateRequest,
 	}
 
 	if err := r.parseIssuerResponse(ctx, updated, &data); err != nil {
-		addIssuerUpdatedButUnparsedError(&resp.Diagnostics, data.Id.ValueString(), err)
+		AddUpdatedButUnparsedError(&resp.Diagnostics, "issuer", data.Id.ValueString(), err)
 		return
 	}
 	tflog.Trace(ctx, "updated issuer resource")
@@ -287,7 +285,7 @@ func (r *IssuerResource) Delete(ctx context.Context, req resource.DeleteRequest,
 	err := r.client.DeleteIssuer(data.Id.ValueString(), true)
 	if err != nil {
 		if isNotFoundErr(err) {
-			resp.Diagnostics.AddWarning("Issuer Not Found", fmt.Sprintf("The issuer %q was not found in Conjur anymore, likely because it was already deleted out-of-band, and will be removed from the state.", data.Id.ValueString()))
+			AddAlreadyDeletedWarning(&resp.Diagnostics, "issuer", data.Id.ValueString())
 			return
 		}
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete issuer, got error: %s", serverErrorDetail(err)))
@@ -344,28 +342,6 @@ func (r *IssuerResource) planForApply(ctx context.Context, plan tfsdk.Plan, diag
 	return data, aws, true
 }
 
-// addIssuerCreatedButUnparsedError reports a create that succeeded server-side but whose response
-// couldn't be used. No state is saved, so the error tells the user to reconcile Secrets Manager
-// instead of leaving the issuer silently untracked.
-func addIssuerCreatedButUnparsedError(diags *diag.Diagnostics, id string, err error) {
-	diags.AddError("Client Error", fmt.Sprintf("The create request for issuer %q succeeded, but the response could not be parsed: %s. The created issuer is not tracked in the Terraform state; check Secrets Manager and import or delete it before applying again.", id, sanitizeServerText(err.Error())))
-}
-
-// addIssuerUpdatedButUnparsedError reports an update that was applied server-side but whose response
-// couldn't be used. The state keeps the prior values, so the error tells the user how to reconcile it
-// instead of leaving it silently out of sync with Secrets Manager.
-func addIssuerUpdatedButUnparsedError(diags *diag.Diagnostics, id string, err error) {
-	diags.AddError("Client Error", fmt.Sprintf("The update request for issuer %q succeeded, but the response could not be parsed: %s. The Terraform state still holds the previous values; run `terraform apply -refresh-only` to reconcile it with Secrets Manager before applying again.", id, sanitizeServerText(err.Error())))
-}
-
-// isResponseDecodeErr reports whether err is a JSON decoding error. The SDK only decodes the body of a
-// 2xx response, so such an error means the request was applied server-side.
-func isResponseDecodeErr(err error) bool {
-	var syntaxErr *json.SyntaxError
-	var typeErr *json.UnmarshalTypeError
-	return errors.As(err, &syntaxErr) || errors.As(err, &typeErr)
-}
-
 // validateIssuerType re-runs the apply-time invariants that ValidateConfig skips when aws is unknown
 // at plan time: the "exactly one issuer type block" invariant (aws resolving to null) and the
 // non-blank checks on the inner secret refs (which only become known at apply time). It reports true
@@ -419,17 +395,8 @@ func awsIssuerDataFromMap(m map[string]any) (AWSIssuerData, error) {
 	return d, nil
 }
 
-// parseIssuerResponse copies the server response into data. The response is validated first: data.Id
-// must already hold the requested ID, and a response for a different (or empty) ID is rejected so it
-// can't be written to state, where a later replacement would delete the server-chosen ID. data is
-// left untouched when an error is returned.
+// parseIssuerResponse copies the server response into data. data.Id must already hold the requested ID; it is kept as is, and the ID in the response is not read. data is left untouched when an error is returned.
 func (r *IssuerResource) parseIssuerResponse(ctx context.Context, issuer conjurapi.Issuer, data *IssuerResourceModel) error {
-	if issuer.ID != data.Id.ValueString() {
-		return fmt.Errorf("the response is for issuer ID %s instead of the requested %q", formatServerIDs([]string{issuer.ID}), data.Id.ValueString())
-	}
-	if issuer.MaxTTL < math.MinInt32 || issuer.MaxTTL > math.MaxInt32 {
-		return fmt.Errorf("max_ttl %d in the response is out of range", issuer.MaxTTL)
-	}
 	if issuer.Type != "aws" {
 		return fmt.Errorf("unsupported issuer type %q: this provider version only supports \"aws\" issuers", issuer.Type)
 	}
@@ -447,7 +414,6 @@ func (r *IssuerResource) parseIssuerResponse(ctx context.Context, issuer conjura
 	if diags.HasError() {
 		return fmt.Errorf("building aws object value: %v", diags)
 	}
-	data.Id = types.StringValue(issuer.ID)
 	data.MaxTTL = types.Int32Value(int32(issuer.MaxTTL))
 	data.CreatedAt = types.StringValue(issuer.CreatedAt)
 	data.ModifiedAt = types.StringValue(issuer.ModifiedAt)

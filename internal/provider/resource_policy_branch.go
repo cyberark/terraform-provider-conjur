@@ -46,7 +46,7 @@ type PolicyBranchResourceModel struct {
 	FullID      types.String `tfsdk:"full_id"`
 }
 
-func (r *PolicyBranchResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
+func (r *PolicyBranchResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "CyberArk Secrets Manager Policy Branch resource",
 		Attributes: map[string]schema.Attribute{
@@ -152,6 +152,10 @@ func (r *PolicyBranchResource) Create(ctx context.Context, req resource.CreateRe
 	created, err := r.client.CreateBranch(payload)
 	if err != nil {
 		tflog.Error(ctx, fmt.Sprintf("CreateBranch failed: %s", err))
+		if isResponseDecodeErr(err) {
+			AddCreatedButUnparsedError(&resp.Diagnostics, "policy branch", fullID, err)
+			return
+		}
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create policy branch: %s", err))
 		return
 	}
@@ -179,6 +183,7 @@ func (r *PolicyBranchResource) Read(ctx context.Context, req resource.ReadReques
 
 	br, err := r.client.ReadBranch(fullID)
 	if isNotFoundErr(err) {
+		AddNotFoundRemovedWarning(&resp.Diagnostics, "policy branch", fullID)
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -194,7 +199,7 @@ func (r *PolicyBranchResource) Read(ctx context.Context, req resource.ReadReques
 }
 
 // Not supported in CC - requires resource recreation via planmodifiers since there's no PATCH support in the API
-func (r *PolicyBranchResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+func (r *PolicyBranchResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
 	if r.client == nil {
 		AddProviderClientNotConfiguredWarning(&resp.Diagnostics)
 		return
@@ -264,22 +269,4 @@ func applyBranchResponse(ctx context.Context, br *conjurapi.Branch, parent, full
 	} else {
 		data.Annotations = types.MapNull(types.StringType)
 	}
-}
-
-func joinPath(parent, leaf string) string {
-	parent = strings.Trim(parent, "/")
-	leaf = strings.Trim(leaf, "/")
-	if parent == "" {
-		return leaf
-	}
-	return parent + "/" + leaf
-}
-
-func splitParentAndName(id string) (string, string) {
-	id = strings.Trim(id, "/")
-	idx := strings.LastIndex(id, "/")
-	if idx < 0 {
-		return "", id
-	}
-	return id[:idx], id[idx+1:]
 }

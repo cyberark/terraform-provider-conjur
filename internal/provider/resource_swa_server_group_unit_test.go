@@ -912,13 +912,14 @@ func TestServerGroupResource_Create(t *testing.T) {
 
 func TestServerGroupResource_Read(t *testing.T) {
 	tests := []struct {
-		name          string
-		data          ServerGroupResourceModel
-		setupMock     func(*swamocks.MockClientWithResponsesInterface)
-		expectedError bool
-		shouldRemove  bool
-		expectedCert  string
-		errorContains string
+		name           string
+		data           ServerGroupResourceModel
+		setupMock      func(*swamocks.MockClientWithResponsesInterface)
+		expectedError  bool
+		shouldRemove   bool
+		expectedCert   string
+		errorContains  string
+		warningSummary string
 	}{
 		{
 			name: "successful read syncs node attestation",
@@ -964,8 +965,9 @@ func TestServerGroupResource_Read(t *testing.T) {
 						HTTPResponse: makeHTTPResponse(http.StatusNotFound),
 					}, nil)
 			},
-			expectedError: false,
-			shouldRemove:  true,
+			expectedError:  false,
+			shouldRemove:   true,
+			warningSummary: "Server Group Not Found",
 		},
 		{
 			name: "non-200 status code during read",
@@ -1055,6 +1057,7 @@ func TestServerGroupResource_Read(t *testing.T) {
 				}
 			} else {
 				assert.False(t, resp.Diagnostics.HasError())
+				assertWarningSummary(t, resp.Diagnostics, tt.warningSummary)
 				if tt.shouldRemove {
 					assert.True(t, resp.State.Raw.IsNull(), "expected resource to be removed from state")
 				} else if tt.expectedCert != "" {
@@ -1073,11 +1076,12 @@ func TestServerGroupResource_Read(t *testing.T) {
 
 func TestServerGroupResource_Delete(t *testing.T) {
 	tests := []struct {
-		name          string
-		data          ServerGroupResourceModel
-		setupMock     func(*swamocks.MockClientWithResponsesInterface)
-		expectedError bool
-		errorContains string
+		name           string
+		data           ServerGroupResourceModel
+		setupMock      func(*swamocks.MockClientWithResponsesInterface)
+		expectedError  bool
+		errorContains  string
+		warningSummary string
 	}{
 		{
 			name: "successful deletion",
@@ -1113,7 +1117,8 @@ func TestServerGroupResource_Delete(t *testing.T) {
 						HTTPResponse: makeHTTPResponse(http.StatusNotFound),
 					}, nil)
 			},
-			expectedError: false,
+			expectedError:  false,
+			warningSummary: "Server Group Not Found",
 		},
 		{
 			name: "API error during deletion",
@@ -1182,6 +1187,7 @@ func TestServerGroupResource_Delete(t *testing.T) {
 				}
 			} else {
 				assert.False(t, resp.Diagnostics.HasError())
+				assertWarningSummary(t, resp.Diagnostics, tt.warningSummary)
 			}
 		})
 	}

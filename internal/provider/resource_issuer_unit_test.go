@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -120,9 +119,9 @@ func TestAWSIssuerDataFromMap(t *testing.T) {
 	}
 }
 
-// TestParseIssuerResponse verifies that parseIssuerResponse maps the ID, MaxTTL and the
+// TestParseIssuerResponse verifies that parseIssuerResponse keeps the requested ID, maps MaxTTL and the
 // created_at/modified_at timestamps onto the model, populates data.AWS for aws-type issuers, and
-// rejects responses that are for another issuer, out of range, incomplete or of an unsupported type.
+// rejects responses that are incomplete or of an unsupported type.
 func TestParseIssuerResponse(t *testing.T) {
 	validAWSData := map[string]any{
 		"access_key_id_secret_ref":     map[string]any{"id": "data/aws/key"},
@@ -174,30 +173,20 @@ func TestParseIssuerResponse(t *testing.T) {
 			errorContains: "unsupported issuer type",
 		},
 		{
-			name:          "response for another issuer ID is rejected",
+			name:          "response for another issuer ID keeps the requested ID",
 			requestedID:   "my-issuer",
 			issuer:        conjurapi.Issuer{ID: "other-issuer", MaxTTL: 3600, Type: "aws", Data: validAWSData},
-			expectError:   true,
-			errorContains: `the response is for issuer ID "other-issuer" instead of the requested "my-issuer"`,
+			expectAWS:     true,
+			expectedKeyID: "data/aws/key",
+			expectedKey:   "data/aws/secret",
 		},
 		{
-			name:          "response with an empty issuer ID is rejected",
+			name:          "response with an empty issuer ID keeps the requested ID",
 			requestedID:   "my-issuer",
 			issuer:        conjurapi.Issuer{ID: "", MaxTTL: 3600, Type: "aws", Data: validAWSData},
-			expectError:   true,
-			errorContains: `the response is for issuer ID "" instead of the requested "my-issuer"`,
-		},
-		{
-			name:          "max_ttl above the int32 range is rejected",
-			issuer:        conjurapi.Issuer{ID: "my-issuer", MaxTTL: math.MaxInt32 + 1, Type: "aws", Data: validAWSData},
-			expectError:   true,
-			errorContains: "out of range",
-		},
-		{
-			name:          "max_ttl below the int32 range is rejected",
-			issuer:        conjurapi.Issuer{ID: "my-issuer", MaxTTL: math.MinInt32 - 1, Type: "aws", Data: validAWSData},
-			expectError:   true,
-			errorContains: "out of range",
+			expectAWS:     true,
+			expectedKeyID: "data/aws/key",
+			expectedKey:   "data/aws/secret",
 		},
 		{
 			name: "empty access key ID secret ref is rejected",
@@ -235,7 +224,7 @@ func TestParseIssuerResponse(t *testing.T) {
 			}
 			require.NoError(t, err)
 
-			assert.Equal(t, tt.issuer.ID, data.Id.ValueString())
+			assert.Equal(t, requestedID, data.Id.ValueString())
 			assert.Equal(t, int32(tt.issuer.MaxTTL), data.MaxTTL.ValueInt32())
 			assert.False(t, data.CreatedAt.IsNull())
 			assert.False(t, data.ModifiedAt.IsNull())
@@ -412,7 +401,7 @@ func TestIssuerResource_Read(t *testing.T) {
 		{
 			// The state must keep the requested ID: writing the server's ID would make a later
 			// replacement delete an issuer the configuration never referenced.
-			name: "response for another issuer ID does not overwrite the state",
+			name: "response for another issuer ID keeps the requested ID in the state",
 			data: IssuerResourceModel{Id: types.StringValue("my-issuer"), MaxTTL: types.Int32Value(int32(maxTTL)), AWS: awsTestObject("data/aws/key", "data/aws/secret")},
 			setupMock: func(m *mocks.MockClientV2) {
 				m.On("Issuer", "my-issuer").Return(conjurapi.Issuer{
@@ -423,8 +412,6 @@ func TestIssuerResource_Read(t *testing.T) {
 					},
 				}, nil)
 			},
-			expectError:   true,
-			errorContains: "Unable to parse read issuer response",
 		},
 	}
 
@@ -450,6 +437,11 @@ func TestIssuerResource_Read(t *testing.T) {
 				var state IssuerResourceModel
 				require.False(t, resp.State.Get(context.Background(), &state).HasError())
 				assert.Equal(t, tt.data, state, "state must be left untouched on error")
+			}
+			if !tt.expectError && !tt.expectRemoved {
+				var state IssuerResourceModel
+				require.False(t, resp.State.Get(context.Background(), &state).HasError())
+				assert.Equal(t, tt.data.Id, state.Id)
 			}
 			mockV2.AssertExpectations(t)
 		})
@@ -842,7 +834,7 @@ func TestIssuerResource_ImportState(t *testing.T) {
 
 // TestIssuerResource_Create_ParseFailureAddsReconcileHint verifies that when CreateIssuer succeeds
 // but its response can't be used, no state is saved and the error tells the user to reconcile the
-// untracked issuer in Secrets Manager.
+// untracked issuer by importing or deleting it.
 func TestIssuerResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
 	var decoded conjurapi.Issuer
 	syntaxErr := json.Unmarshal([]byte("<html>"), &decoded)
@@ -864,17 +856,6 @@ func TestIssuerResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
 			errorContains: typeErr.Error(),
 		},
 		{
-			name: "response for another issuer ID",
-			created: conjurapi.Issuer{
-				ID: "server-chosen", MaxTTL: 3600, Type: "aws", CreatedAt: "2024-01-02T03:04:05Z", ModifiedAt: "2024-01-02T03:04:05Z",
-				Data: map[string]any{
-					"access_key_id_secret_ref":     map[string]any{"id": "data/aws/key"},
-					"secret_access_key_secret_ref": map[string]any{"id": "data/aws/secret"},
-				},
-			},
-			errorContains: `the response is for issuer ID "server-chosen" instead of the requested "my-issuer"`,
-		},
-		{
 			name:          "unsupported issuer type",
 			created:       conjurapi.Issuer{ID: "my-issuer", MaxTTL: 3600, Type: "gcp", CreatedAt: "2024-01-02T03:04:05Z", ModifiedAt: "2024-01-02T03:04:05Z"},
 			errorContains: `unsupported issuer type "gcp"`,
@@ -890,7 +871,7 @@ func TestIssuerResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
 			resp := runIssuerCreate(&IssuerResource{client: mockV2}, planned)
 
 			assertDiagOutcome(t, resp.Diagnostics, true, `The create request for issuer "my-issuer" succeeded`)
-			assertDiagContains(t, resp.Diagnostics, "check Secrets Manager and import or delete it")
+			assertDiagContains(t, resp.Diagnostics, "import it with `terraform import <resource address> \"my-issuer\"`, or delete it")
 			assertDiagContains(t, resp.Diagnostics, tt.errorContains)
 			assert.True(t, resp.State.Raw.IsNull())
 			mockV2.AssertExpectations(t)
@@ -942,7 +923,6 @@ func TestIssuerResource_Update_ParseFailureAddsRefreshHint(t *testing.T) {
 	var decoded conjurapi.Issuer
 	syntaxErr := json.Unmarshal([]byte("<html>"), &decoded)
 	typeErr := json.Unmarshal([]byte(`{"max_ttl":"x"}`), &decoded)
-	awsData := map[string]any{"access_key_id_secret_ref": map[string]any{"id": "data/aws/key2"}, "secret_access_key_secret_ref": map[string]any{"id": "data/aws/secret2"}}
 	tests := []struct {
 		name          string
 		updated       conjurapi.Issuer
@@ -951,7 +931,6 @@ func TestIssuerResource_Update_ParseFailureAddsRefreshHint(t *testing.T) {
 	}{
 		{name: "response body is not JSON", updateErr: syntaxErr, errorContains: syntaxErr.Error()},
 		{name: "response body has the wrong JSON types", updateErr: typeErr, errorContains: typeErr.Error()},
-		{name: "response for another issuer ID", updated: conjurapi.Issuer{ID: "server-chosen", MaxTTL: 7200, Type: "aws", Data: awsData}, errorContains: `the response is for issuer ID "server-chosen" instead of the requested "my-issuer"`},
 		{name: "response is missing the secret refs", updated: conjurapi.Issuer{ID: "my-issuer", MaxTTL: 7200, Type: "aws"}, errorContains: "the response is missing the AWS secret refs"},
 	}
 
@@ -1012,14 +991,6 @@ func TestIssuerResource_ErrorDetailIsSanitized(t *testing.T) {
 			},
 			run:            func(r *IssuerResource) diag.Diagnostics { return runIssuerRead(r, data).Diagnostics },
 			detailContains: []string{"Unable to parse read issuer response, got error: unsupported issuer type", "... (truncated)"},
-		},
-		{
-			name: "read response for another issuer ID",
-			setupMock: func(m *mocks.MockClientV2) {
-				m.On("Issuer", "my-issuer").Return(conjurapi.Issuer{ID: "evil\u202e\x1b[2J\nid", MaxTTL: 3600, Type: "aws"}, nil)
-			},
-			run:            func(r *IssuerResource) diag.Diagnostics { return runIssuerRead(r, data).Diagnostics },
-			detailContains: []string{`the response is for issuer ID "evil  [2J id" instead of the requested "my-issuer"`},
 		},
 	}
 

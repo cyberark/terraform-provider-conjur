@@ -203,14 +203,6 @@ func buildCreateServerIdentity(ctx context.Context, identityObj types.Object) (*
 	return identity, diags
 }
 
-func splitServerGroupID(id string) (trustDomainName, serverGroupName string, err error) {
-	parts, err := splitSWAID(id, 2, "trust_domain_name/server_group_name")
-	if err != nil {
-		return "", "", err
-	}
-	return parts[0], parts[1], nil
-}
-
 func validateCreateServerAuthConfig(ctx context.Context, auth *ServerAuthenticationModel, diags *diag.Diagnostics) bool {
 	if auth == nil {
 		diags.AddError("Missing auth configuration", "auth block is required")
@@ -714,6 +706,7 @@ func (r *ServerResource) Read(ctx context.Context, req resource.ReadRequest, res
 	}
 
 	if result.StatusCode() == http.StatusNotFound {
+		AddNotFoundRemovedWarning(&resp.Diagnostics, "server", state.ID.ValueString())
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -853,7 +846,7 @@ func (r *ServerResource) Delete(ctx context.Context, req resource.DeleteRequest,
 		return
 	}
 
-	if !doSWARequest("deleting server", result.StatusCode(), result.Body, &resp.Diagnostics, http.StatusNoContent, http.StatusNotFound) {
+	if !doSWADelete("server", state.ID.ValueString(), result.StatusCode(), result.Body, &resp.Diagnostics) {
 		return
 	}
 

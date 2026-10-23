@@ -184,13 +184,14 @@ func TestNodeGroupResource_Create(t *testing.T) {
 
 func TestNodeGroupResource_Read(t *testing.T) {
 	tests := []struct {
-		name          string
-		data          NodeGroupResourceModel
-		setupMock     func(*swamocks.MockClientWithResponsesInterface)
-		expectedError bool
-		shouldRemove  bool
-		errorContains string
-		verify        func(t *testing.T, result NodeGroupResourceModel)
+		name           string
+		data           NodeGroupResourceModel
+		setupMock      func(*swamocks.MockClientWithResponsesInterface)
+		expectedError  bool
+		shouldRemove   bool
+		errorContains  string
+		warningSummary string
+		verify         func(t *testing.T, result NodeGroupResourceModel)
 	}{
 		{
 			name: "successful read",
@@ -228,8 +229,9 @@ func TestNodeGroupResource_Read(t *testing.T) {
 						HTTPResponse: makeHTTPResponse(http.StatusNotFound),
 					}, nil)
 			},
-			expectedError: false,
-			shouldRemove:  true,
+			expectedError:  false,
+			shouldRemove:   true,
+			warningSummary: "Node Group Not Found",
 		},
 		{
 			name: "successful read with workload_configuration",
@@ -377,6 +379,7 @@ func TestNodeGroupResource_Read(t *testing.T) {
 				}
 			} else {
 				assert.False(t, resp.Diagnostics.HasError())
+				assertWarningSummary(t, resp.Diagnostics, tt.warningSummary)
 				if tt.shouldRemove {
 					assert.True(t, resp.State.Raw.IsNull(), "expected resource to be removed from state")
 				} else if tt.verify != nil {
@@ -391,11 +394,12 @@ func TestNodeGroupResource_Read(t *testing.T) {
 
 func TestNodeGroupResource_Delete(t *testing.T) {
 	tests := []struct {
-		name          string
-		data          NodeGroupResourceModel
-		setupMock     func(*swamocks.MockClientWithResponsesInterface)
-		expectedError bool
-		errorContains string
+		name           string
+		data           NodeGroupResourceModel
+		setupMock      func(*swamocks.MockClientWithResponsesInterface)
+		expectedError  bool
+		errorContains  string
+		warningSummary string
 	}{
 		{
 			name: "successful deletion",
@@ -431,7 +435,8 @@ func TestNodeGroupResource_Delete(t *testing.T) {
 						HTTPResponse: makeHTTPResponse(http.StatusNotFound),
 					}, nil)
 			},
-			expectedError: false,
+			expectedError:  false,
+			warningSummary: "Node Group Not Found",
 		},
 		{
 			name: "API error during deletion",
@@ -500,6 +505,7 @@ func TestNodeGroupResource_Delete(t *testing.T) {
 				}
 			} else {
 				assert.False(t, resp.Diagnostics.HasError())
+				assertWarningSummary(t, resp.Diagnostics, tt.warningSummary)
 			}
 		})
 	}

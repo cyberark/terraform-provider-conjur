@@ -640,6 +640,7 @@ func (r *TrustDomainResource) Read(ctx context.Context, req resource.ReadRequest
 	}
 
 	if result.StatusCode() == http.StatusNotFound {
+		AddNotFoundRemovedWarning(&resp.Diagnostics, "trust domain", state.Name.ValueString())
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -768,7 +769,7 @@ func (r *TrustDomainResource) Delete(ctx context.Context, req resource.DeleteReq
 		return
 	}
 
-	if !doSWARequest("deleting trust domain", result.StatusCode(), result.Body, &resp.Diagnostics, http.StatusNoContent, http.StatusNotFound) {
+	if !doSWADelete("trust domain", state.Name.ValueString(), result.StatusCode(), result.Body, &resp.Diagnostics) {
 		return
 	}
 

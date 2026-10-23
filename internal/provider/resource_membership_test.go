@@ -43,34 +43,3 @@ resource "conjur_membership" "test" {
 		os.Getenv("TF_CONJUR_MEMBER_ID"),
 	)
 }
-
-func TestSplitGroupMemberID(t *testing.T) {
-	t.Run("Valid id", func(t *testing.T) {
-		id := "data/test/test-users:host:data/test/bob"
-		group, kind, member, err := splitGroupMemberID(id)
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if group != "data/test/test-users" {
-			t.Fatalf("Unexpected group: %q", group)
-		}
-		if kind != "host" {
-			t.Fatalf("Unexpected kind: %q", kind)
-		}
-		if member != "data/test/bob" {
-			t.Fatalf("Unexpected member: %q", member)
-		}
-	})
-
-	t.Run("Invalid ids", func(t *testing.T) {
-		cases := []string{
-			"", "only:two", "group", "group:user:id:extra",
-			"::", ":user:id", "group::id", "group:user:",
-		}
-		for _, id := range cases {
-			if _, _, _, err := splitGroupMemberID(id); err == nil {
-				t.Fatalf("Expected error for id %q, got nil", id)
-			}
-		}
-	})
-}

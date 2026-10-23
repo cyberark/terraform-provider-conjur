@@ -1,7 +1,10 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -25,6 +28,33 @@ func TestIsNotFoundErr(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.expected, isNotFoundErr(tt.err))
+		})
+	}
+}
+
+func TestIsResponseDecodeErr(t *testing.T) {
+	var target struct{ A int }
+	syntaxErr := json.Unmarshal([]byte("<html>"), &target)
+	typeErr := json.Unmarshal([]byte(`{"a":"x"}`), &target)
+
+	tests := []struct {
+		name     string
+		err      error
+		expected bool
+	}{
+		{name: "nil error", err: nil, expected: false},
+		{name: "syntax error", err: syntaxErr, expected: true},
+		{name: "type error", err: typeErr, expected: true},
+		{name: "wrapped syntax error", err: fmt.Errorf("decode: %w", syntaxErr), expected: true},
+		{name: "wrapped type error", err: fmt.Errorf("decode: %w", typeErr), expected: true},
+		{name: "conjur error", err: &response.ConjurError{Code: http.StatusInternalServerError}, expected: false},
+		{name: "plain error with similar text", err: errors.New("invalid character '<'"), expected: false},
+		{name: "unexpected EOF", err: io.ErrUnexpectedEOF, expected: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, isResponseDecodeErr(tt.err))
 		})
 	}
 }

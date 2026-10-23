@@ -191,8 +191,8 @@ func (r *PermissionResource) Read(ctx context.Context, req resource.ReadRequest,
 
 	for _, priv := range privs {
 		hasPriv, err := r.client.CheckPermissionForRole(
-			fullyQualifiedID(r.client, data.Resource.Kind.ValueString(), joinID(data.Resource.Branch.ValueString(), data.Resource.Name.ValueString())),
-			fullyQualifiedID(r.client, data.Role.Kind.ValueString(), joinID(data.Role.Branch.ValueString(), data.Role.Name.ValueString())),
+			fullyQualifiedID(r.client, data.Resource.Kind.ValueString(), joinResourceID(data.Resource.Branch.ValueString(), data.Resource.Name.ValueString())),
+			fullyQualifiedID(r.client, data.Role.Kind.ValueString(), joinResourceID(data.Role.Branch.ValueString(), data.Role.Name.ValueString())),
 			priv,
 		)
 		if err != nil {
@@ -276,7 +276,7 @@ func (r *PermissionResource) ImportState(ctx context.Context, req resource.Impor
 	roleInput := parts[0]
 	resourceInput := parts[1]
 
-	roleKind, roleBranch, roleName, err := splitID(roleInput)
+	roleKind, roleBranch, roleName, err := splitKindQualifiedID(roleInput)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Invalid Role Identifier",
@@ -285,7 +285,7 @@ func (r *PermissionResource) ImportState(ctx context.Context, req resource.Impor
 		return
 	}
 
-	resourceKind, resourceBranch, resourceName, err := splitID(resourceInput)
+	resourceKind, resourceBranch, resourceName, err := splitKindQualifiedID(resourceInput)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Invalid Resource Identifier",
@@ -439,23 +439,14 @@ func derivePolicyContext(data *PermissionResourceModel) (branch, roleID, resourc
 	branch = mergePolicyBranch(data.Role.Branch.ValueString(), data.Resource.Branch.ValueString())
 
 	// Build full IDs
-	fullRoleID := joinID(data.Role.Branch.ValueString(), data.Role.Name.ValueString())
-	fullResourceID := joinID(data.Resource.Branch.ValueString(), data.Resource.Name.ValueString())
+	fullRoleID := joinResourceID(data.Role.Branch.ValueString(), data.Role.Name.ValueString())
+	fullResourceID := joinResourceID(data.Resource.Branch.ValueString(), data.Resource.Name.ValueString())
 
 	// Trim shared ancestor branch to make relative IDs
 	roleID = strings.TrimPrefix(fullRoleID, branch+"/")
 	resourceID = strings.TrimPrefix(fullResourceID, branch+"/")
 
 	return branch, roleID, resourceID
-}
-
-// joinID creates a full Conjur ID by joining branch (if it exists) and name
-func joinID(branch, name string) string {
-	branch = strings.Trim(branch, "/")
-	if branch == "" {
-		return name
-	}
-	return branch + "/" + name
 }
 
 // mergePolicyBranch determines the lowest-level shared policy branch between two Conjur IDs for loading new policy
@@ -473,22 +464,4 @@ func mergePolicyBranch(a, b string) string {
 	}
 
 	return strings.Join(shared, "/")
-}
-
-// splitID splits a full Conjur ID into kind, branch, and name components
-func splitID(fullID string) (kind, branch, name string, err error) {
-	segments := strings.Split(fullID, "/")
-	if len(segments) < 2 {
-		// At minimum, we expect kind + name
-		return "", "", "", fmt.Errorf("invalid Secrets Manager ID: %s. Expected at least kind/name", fullID)
-	}
-
-	kind = segments[0]
-	name = segments[len(segments)-1]
-	if len(segments) > 2 {
-		branch = strings.Join(segments[1:len(segments)-1], "/")
-	} else {
-		branch = ""
-	}
-	return kind, branch, name, nil
 }

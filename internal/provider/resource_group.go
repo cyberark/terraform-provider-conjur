@@ -303,6 +303,10 @@ func (r *GroupResource) Create(ctx context.Context, req resource.CreateRequest, 
 // backend, so a configured owner is silently not sent.
 func (r *GroupResource) createV2(data *GroupResourceModel, resp *resource.CreateResponse) {
 	if _, err := r.client.CreateGroup(toV2Group(data)); err != nil {
+		if isResponseDecodeErr(err) {
+			AddCreatedButUnparsedError(&resp.Diagnostics, "group", groupIdentifier(data.Branch.ValueString(), data.Name.ValueString()), err)
+			return
+		}
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create group: %s", serverErrorDetail(err)))
 	}
 }
@@ -478,7 +482,7 @@ func (r *GroupResource) readV2(ctx context.Context, data *GroupResourceModel, re
 
 	group, err := r.client.ReadGroup(identifier)
 	if isNotFoundErr(err) {
-		resp.Diagnostics.AddWarning("Group Not Found", fmt.Sprintf("The group %q was not found in Conjur and will be removed from the state. If you did not expect this, please check your Conjur instance to ensure the group exists and can be managed by the provider identity.", identifier))
+		AddNotFoundRemovedWarning(&resp.Diagnostics, "group", identifier)
 		resp.State.RemoveResource(ctx)
 		return true
 	}
@@ -509,7 +513,7 @@ func (r *GroupResource) readPolicy(ctx context.Context, data *GroupResourceModel
 	}
 
 	if !exists {
-		resp.Diagnostics.AddWarning("Group Not Found", fmt.Sprintf("The group %q was not found in Conjur and will be removed from the state. If you did not expect this, please check your Conjur instance to ensure the group exists and can be managed by the provider identity.", groupID))
+		AddNotFoundRemovedWarning(&resp.Diagnostics, "group", groupID)
 		resp.State.RemoveResource(ctx)
 		return true
 	}
@@ -552,7 +556,7 @@ func (r *GroupResource) deleteV2(data *GroupResourceModel, resp *resource.Delete
 	identifier := groupIdentifier(data.Branch.ValueString(), data.Name.ValueString())
 	err := r.client.DeleteGroup(identifier)
 	if isNotFoundErr(err) {
-		resp.Diagnostics.AddWarning("Group Already Absent", fmt.Sprintf("The group %q was not found in Conjur, so there was nothing to delete. It may have been deleted outside Terraform.", identifier))
+		AddAlreadyDeletedWarning(&resp.Diagnostics, "group", identifier)
 		return
 	}
 	if err != nil {

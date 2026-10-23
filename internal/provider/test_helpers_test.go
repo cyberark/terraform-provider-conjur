@@ -70,7 +70,19 @@ func assertWarningContains(t *testing.T, diags diag.Diagnostics, expectedSubstri
 	t.Fatalf("expected warning diagnostics to contain %q", expectedSubstring)
 }
 
-// newPlanWithSchema creates a tfsdk.Plan initialised with the given schema.
+// assertWarningSummary asserts that diags holds exactly one warning with the given summary, or no warnings at all when summary is empty.
+func assertWarningSummary(t *testing.T, diags diag.Diagnostics, summary string) {
+	t.Helper()
+	if summary == "" {
+		assert.Empty(t, diags.Warnings(), "expected no warning diagnostics")
+		return
+	}
+	if assert.Len(t, diags.Warnings(), 1, "expected exactly one warning diagnostic") {
+		assert.Equal(t, summary, diags.Warnings()[0].Summary())
+	}
+}
+
+// newPlanWithSchema creates a tfsdk.Plan initialized with the given schema.
 func newPlanWithSchema(s schema.Schema) tfsdk.Plan {
 	return tfsdk.Plan{
 		Raw:    tftypes.NewValue(tftypes.Object{}, nil),
@@ -78,7 +90,7 @@ func newPlanWithSchema(s schema.Schema) tfsdk.Plan {
 	}
 }
 
-// newStateWithSchema creates a tfsdk.State initialised with the given schema.
+// newStateWithSchema creates a tfsdk.State initialized with the given schema.
 func newStateWithSchema(s schema.Schema) tfsdk.State {
 	return tfsdk.State{
 		Raw:    tftypes.NewValue(tftypes.Object{}, nil),

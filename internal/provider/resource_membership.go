@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/cyberark/terraform-provider-conjur/internal/conjur/api"
@@ -15,8 +14,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 )
-
-const groupMemberIDSeparator = ":"
 
 var (
 	_ resource.Resource                   = &membershipResource{}
@@ -53,7 +50,7 @@ func (r *membershipResource) Schema(_ context.Context, _ resource.SchemaRequest,
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,
-				MarkdownDescription: "Internal ID in format 'group_id|member_kind|member_id'",
+				MarkdownDescription: "Internal ID in format 'group_id:member_kind:member_id'",
 			},
 			"group_id": schema.StringAttribute{
 				Required:            true,
@@ -108,12 +105,17 @@ func (r *membershipResource) Create(ctx context.Context, req resource.CreateRequ
 		Kind: data.MemberKind.ValueString(),
 	}
 
+	id := data.GroupID.ValueString() + groupMemberIDSeparator + data.MemberKind.ValueString() + groupMemberIDSeparator + data.MemberID.ValueString()
 	if _, err := r.client.AddGroupMember(data.GroupID.ValueString(), member); err != nil {
+		if isResponseDecodeErr(err) {
+			AddCreatedButUnparsedError(&resp.Diagnostics, "membership", id, err)
+			return
+		}
 		resp.Diagnostics.AddError("Failed to add group member", err.Error())
 		return
 	}
 
-	data.ID = types.StringValue(data.GroupID.ValueString() + groupMemberIDSeparator + data.MemberKind.ValueString() + groupMemberIDSeparator + data.MemberID.ValueString())
+	data.ID = types.StringValue(id)
 	tflog.Trace(ctx, "Created group member resource")
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -163,6 +165,7 @@ func (r *membershipResource) Read(ctx context.Context, req resource.ReadRequest,
 
 	if !found {
 		tflog.Trace(ctx, "Membership not found; removing from state")
+		AddNotFoundRemovedWarning(&resp.Diagnostics, "membership", data.ID.ValueString())
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -215,7 +218,7 @@ func (r *membershipResource) Delete(ctx context.Context, req resource.DeleteRequ
 func (r *membershipResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	groupID, kind, memberID, err := splitGroupMemberID(req.ID)
 	if err != nil {
-		resp.Diagnostics.AddError("Invalid import ID", "Expected format: group_id|member_kind|member_id")
+		resp.Diagnostics.AddError("Invalid import ID", "Expected format: group_id:member_kind:member_id")
 		return
 	}
 
@@ -223,12 +226,4 @@ func (r *membershipResource) ImportState(ctx context.Context, req resource.Impor
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("group_id"), groupID)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("member_kind"), kind)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("member_id"), memberID)...)
-}
-
-func splitGroupMemberID(id string) (string, string, string, error) {
-	parts := strings.Split(id, groupMemberIDSeparator)
-	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
-		return "", "", "", fmt.Errorf("expected 'group_id:member_kind:member_id'")
-	}
-	return parts[0], parts[1], parts[2], nil
 }

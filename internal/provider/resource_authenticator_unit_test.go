@@ -2,10 +2,13 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
+	"github.com/cyberark/conjur-api-go/conjurapi/response"
 	"github.com/cyberark/terraform-provider-conjur/internal/conjur/api/mocks"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -13,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
 
@@ -152,6 +156,50 @@ func TestAuthenticatorResource_Create(t *testing.T) {
 			r.Create(ctx, req, resp)
 
 			assertDiagOutcome(t, resp.Diagnostics, tt.expectedError, tt.errorContains)
+			mockV2.AssertExpectations(t)
+		})
+	}
+}
+
+// TestAuthenticatorResource_Create_ParseFailureAddsReconcileHint verifies that when CreateAuthenticator succeeds server-side but its response can't be decoded, no state is saved and the error tells the user to import or delete the authenticator, while other errors keep the generic message.
+func TestAuthenticatorResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
+	var decoded conjurapi.AuthenticatorResponse
+	syntaxErr := json.Unmarshal([]byte("<html>"), &decoded)
+	typeErr := json.Unmarshal([]byte(`{"branch":1}`), &decoded)
+	assert.IsType(t, &json.SyntaxError{}, syntaxErr)
+	assert.IsType(t, &json.UnmarshalTypeError{}, typeErr)
+	tests := []struct {
+		name          string
+		createErr     error
+		expectHint    bool
+		errorContains string
+	}{
+		{name: "response body is not JSON", createErr: syntaxErr, expectHint: true, errorContains: syntaxErr.Error()},
+		{name: "response body has the wrong JSON types", createErr: typeErr, expectHint: true, errorContains: typeErr.Error()},
+		{name: "server error", createErr: &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}, errorContains: "Unable to create authenticator, got error:"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+			mockV2.On("CreateAuthenticator", mock.Anything).Return(&conjurapi.AuthenticatorResponse{}, tt.createErr)
+			r := &AuthenticatorResource{client: mockV2}
+			req := resource.CreateRequest{Plan: tfsdk.Plan{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getAuthenticatorTestSchema()}}
+			resp := &resource.CreateResponse{State: tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getAuthenticatorTestSchema()}}
+			ctx := context.Background()
+			req.Plan.Set(ctx, &AuthenticatorResourceModel{Type: types.StringValue("authn-jwt"), Name: types.StringValue("my-jwt"), Enabled: types.BoolValue(true), Owner: types.ObjectNull(map[string]attr.Type{"kind": types.StringType, "id": types.StringType})})
+
+			r.Create(ctx, req, resp)
+
+			assert.Len(t, resp.Diagnostics.Errors(), 1)
+			assertDiagContains(t, resp.Diagnostics, tt.errorContains)
+			if tt.expectHint {
+				assertDiagContains(t, resp.Diagnostics, `The create request for authenticator "authn-jwt:my-jwt" succeeded, but the response could not be parsed`)
+				assertDiagContains(t, resp.Diagnostics, "import it with `terraform import <resource address> \"authn-jwt:my-jwt\"`, or delete it")
+			} else {
+				assert.NotContains(t, resp.Diagnostics.Errors()[0].Detail(), "succeeded, but the response could not be parsed")
+			}
+			assert.True(t, resp.State.Raw.IsNull())
 			mockV2.AssertExpectations(t)
 		})
 	}

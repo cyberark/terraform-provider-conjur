@@ -239,6 +239,10 @@ func (r *SecretResource) Create(ctx context.Context, req resource.CreateRequest,
 
 	secretResp, err := r.client.CreateStaticSecret(newSecret)
 	if err != nil {
+		if isResponseDecodeErr(err) {
+			AddCreatedButUnparsedError(&resp.Diagnostics, "secret", branchQualifiedID(normalizeBranch(data.Branch.ValueString()), data.Name.ValueString()), err)
+			return
+		}
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create secret, got error: %s", err))
 		return
 	}

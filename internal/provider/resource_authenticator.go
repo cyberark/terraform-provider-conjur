@@ -247,6 +247,10 @@ func (r *AuthenticatorResource) Create(ctx context.Context, req resource.CreateR
 
 	authenticatorResp, err := r.client.CreateAuthenticator(newAuthenticator)
 	if err != nil {
+		if isResponseDecodeErr(err) {
+			AddCreatedButUnparsedError(&resp.Diagnostics, "authenticator", data.Type.ValueString()+":"+data.Name.ValueString(), err)
+			return
+		}
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create authenticator, got error: %s", err))
 		return
 	}
