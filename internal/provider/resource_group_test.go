@@ -6,6 +6,8 @@ import (
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/doodlesbykumbi/conjur-policy-go/pkg/conjurpolicy"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -35,18 +37,21 @@ func TestGroupResource_Schema(t *testing.T) {
 
 func TestGroupResource_generateGroupPolicy(t *testing.T) {
 	r := &GroupResource{}
+	ctx := context.Background()
 
 	t.Run("Minimum group fields provided", func(t *testing.T) {
 		data := &GroupResourceModel{
 			Name:        types.StringValue("test-group"),
 			Branch:      types.StringValue("data"),
 			Owner:       types.ObjectNull(groupOwnerAttrTypes),
-			Annotations: nil,
+			Annotations: types.MapNull(types.StringType),
 		}
 
-		groupPolicy, err := r.generateGroupPolicy(data)
+		var diags diag.Diagnostics
+		groupPolicy, err := r.generateGroupPolicy(ctx, data, &diags)
 
 		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		require.NotNil(t, groupPolicy)
 		assert.Contains(t, groupPolicy, "!group")
 		assert.Contains(t, groupPolicy, "id: test-group")
@@ -60,15 +65,17 @@ func TestGroupResource_generateGroupPolicy(t *testing.T) {
 				Kind: "group",
 				Id:   "jenkins-admins",
 			}),
-			Annotations: map[string]string{
-				"environment": "production",
-				"team":        "security",
-			},
+			Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{
+				"environment": types.StringValue("production"),
+				"team":        types.StringValue("security"),
+			}),
 		}
 
-		groupPolicy, err := r.generateGroupPolicy(data)
+		var diags diag.Diagnostics
+		groupPolicy, err := r.generateGroupPolicy(ctx, data, &diags)
 
 		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		require.NotNil(t, groupPolicy)
 
 		assert.Contains(t, groupPolicy, "!group")
@@ -180,11 +187,15 @@ func TestGenerateGroupPolicy_YAMLInjection(t *testing.T) {
 			}
 
 			if tc.annotations != nil {
-				data.Annotations = tc.annotations
+				mv, diags := types.MapValueFrom(context.Background(), types.StringType, tc.annotations)
+				require.False(t, diags.HasError())
+				data.Annotations = mv
 			}
 
-			policy, err := r.generateGroupPolicy(data)
+			var diags diag.Diagnostics
+			policy, err := r.generateGroupPolicy(context.Background(), data, &diags)
 			require.NoError(t, err, "Policy generation should not fail for: %s", tc.description)
+			require.False(t, diags.HasError())
 
 			// Verify the policy string is valid YAML by unmarshalling it back into the policy struct
 			var policyStatements conjurpolicy.PolicyStatements

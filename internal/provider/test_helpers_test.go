@@ -9,6 +9,7 @@ import (
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	apimocks "github.com/cyberark/terraform-provider-conjur/internal/conjur/api/mocks"
 	swaclient "github.com/cyberark/terraform-provider-conjur/internal/swa/client"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	frameworkprovider "github.com/hashicorp/terraform-plugin-framework/provider"
@@ -17,11 +18,36 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
+
+// normalizeMap returns m unchanged if it carries a concrete element type
+// (built via types.MapNull/MapValue/MapUnknown/...), otherwise an explicit
+// null map of elemType. Table-driven test literals often leave types.Map
+// fields at their Go zero value, which has no element type; the
+// framework's reflection layer (used by tfsdk.Plan.Set/State.Set to build a
+// synthetic request) rejects that zero value because it can't match it
+// against the schema's declared element type. A hand-built literal is the
+// only place this can happen: real plan/config data from Terraform is
+// always a well-formed Null, Unknown, or Value.
+func normalizeMap(m types.Map, elemType attr.Type) types.Map {
+	if m.ElementType(context.Background()) == nil {
+		return types.MapNull(elemType)
+	}
+	return m
+}
+
+// normalizeList is the types.List counterpart to normalizeMap.
+func normalizeList(l types.List, elemType attr.Type) types.List {
+	if l.ElementType(context.Background()) == nil {
+		return types.ListNull(elemType)
+	}
+	return l
+}
 
 // contains reports whether substr is within str.
 // Shared across unit test files in this package to avoid duplication.
@@ -151,4 +177,66 @@ func swaTestProviderFactories(t interface {
 	return map[string]func() (tfprotov6.ProviderServer, error){
 		"conjur": providerserver.NewProtocol6WithError(&swaTestProvider{t: t, mockClient: mockClient}),
 	}
+}
+
+// The helpers below build the types.List / types.Object values that replaced
+// native Go slices and pointers in the resource models, normalizing zero-value
+// Map/List/Object fields in hand-built literals first (see normalizeMap).
+
+func hostDescriptors(ds []HostAuthnDescriptor) types.List {
+	for i := range ds {
+		ds[i].Data = normalizeMap(ds[i].Data, types.StringType)
+	}
+	l, _ := types.ListValueFrom(context.Background(), types.ObjectType{AttrTypes: map[string]attr.Type{
+		"type":       types.StringType,
+		"service_id": types.StringType,
+		"data":       types.MapType{ElemType: types.StringType},
+	}}, ds)
+	return l
+}
+
+func hostOwnerObj(o HostOwnerModel) types.Object {
+	return ownerToObject(&conjurapi.Owner{Kind: o.Kind.ValueString(), Id: o.ID.ValueString()})
+}
+
+func secretPermissions(ps []SecretPermission) types.List {
+	for i := range ps {
+		ps[i].Privileges = normalizeList(ps[i].Privileges, types.StringType)
+	}
+	l, _ := types.ListValueFrom(context.Background(), secretPermissionObjectType, ps)
+	return l
+}
+
+func authIdentityObj(m AuthenticatorIdentityModel) types.Object {
+	m.ClaimAliases = normalizeMap(m.ClaimAliases, types.StringType)
+	m.EnforcedClaims = normalizeList(m.EnforcedClaims, types.StringType)
+	o, _ := types.ObjectValueFrom(context.Background(), authenticatorIdentityAttrTypes, m)
+	return o
+}
+
+func authDataObj(m AuthenticatorDataModel) types.Object {
+	if m.Identity.IsNull() && len(m.Identity.AttributeTypes(context.Background())) == 0 {
+		m.Identity = types.ObjectNull(authenticatorIdentityAttrTypes)
+	}
+	o, d := types.ObjectValueFrom(context.Background(), authenticatorDataAttrTypes, m)
+	if d.HasError() {
+		panic(d)
+	}
+	return o
+}
+
+// normalizeObject replaces a zero-value types.Object with a typed null.
+func normalizeObject(o types.Object, attrTypes map[string]attr.Type) types.Object {
+	if o.IsNull() && len(o.AttributeTypes(context.Background())) == 0 {
+		return types.ObjectNull(attrTypes)
+	}
+	return o
+}
+
+// normalizeSecretPermissions replaces a zero-value permissions list with a typed null.
+func normalizeSecretPermissions(l types.List) types.List {
+	if l.ElementType(context.Background()) == nil {
+		return types.ListNull(secretPermissionObjectType)
+	}
+	return l
 }

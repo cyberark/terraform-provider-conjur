@@ -69,11 +69,14 @@ func TestAuthenticatorResource_Create(t *testing.T) {
 				Type:    types.StringValue("authn-jwt"),
 				Name:    types.StringValue("prod-jwt"),
 				Enabled: types.BoolValue(true),
-				Data: &AuthenticatorDataModel{
+				Data: authDataObj(AuthenticatorDataModel{
 					Audience: types.StringValue("https://example.com"),
 					Issuer:   types.StringValue("https://issuer.com"),
-				},
-				Annotations: map[string]string{"env": "prod", "team": "platform"},
+				}),
+				Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{
+					"env":  types.StringValue("prod"),
+					"team": types.StringValue("platform"),
+				}),
 				Owner: types.ObjectNull(map[string]attr.Type{
 					"kind": types.StringType,
 					"id":   types.StringType,
@@ -151,6 +154,7 @@ func TestAuthenticatorResource_Create(t *testing.T) {
 			}
 
 			ctx := context.Background()
+			normalizeAuthenticatorModel(&tt.data)
 			req.Plan.Set(ctx, &tt.data)
 
 			r.Create(ctx, req, resp)
@@ -176,7 +180,7 @@ func TestAuthenticatorResource_Create_ParseFailureAddsReconcileHint(t *testing.T
 	}{
 		{name: "response body is not JSON", createErr: syntaxErr, expectHint: true, errorContains: syntaxErr.Error()},
 		{name: "response body has the wrong JSON types", createErr: typeErr, expectHint: true, errorContains: typeErr.Error()},
-		{name: "server error", createErr: &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}, errorContains: "Unable to create authenticator, got error:"},
+		{name: "server error", createErr: &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}, errorContains: `Unable to create authenticator "authn-jwt:my-jwt": status 500`},
 	}
 
 	for _, tt := range tests {
@@ -187,7 +191,7 @@ func TestAuthenticatorResource_Create_ParseFailureAddsReconcileHint(t *testing.T
 			req := resource.CreateRequest{Plan: tfsdk.Plan{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getAuthenticatorTestSchema()}}
 			resp := &resource.CreateResponse{State: tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getAuthenticatorTestSchema()}}
 			ctx := context.Background()
-			req.Plan.Set(ctx, &AuthenticatorResourceModel{Type: types.StringValue("authn-jwt"), Name: types.StringValue("my-jwt"), Enabled: types.BoolValue(true), Owner: types.ObjectNull(map[string]attr.Type{"kind": types.StringType, "id": types.StringType})})
+			req.Plan.Set(ctx, &AuthenticatorResourceModel{Type: types.StringValue("authn-jwt"), Name: types.StringValue("my-jwt"), Enabled: types.BoolValue(true), Owner: types.ObjectNull(map[string]attr.Type{"kind": types.StringType, "id": types.StringType}), Data: types.ObjectNull(authenticatorDataAttrTypes), Annotations: types.MapNull(types.StringType)})
 
 			r.Create(ctx, req, resp)
 
@@ -307,6 +311,7 @@ func TestAuthenticatorResource_Read(t *testing.T) {
 			}
 
 			ctx := context.Background()
+			normalizeAuthenticatorModel(&tt.data)
 			req.State.Set(ctx, &tt.data)
 
 			r.Read(ctx, req, resp)
@@ -459,7 +464,9 @@ func TestAuthenticatorResource_Update(t *testing.T) {
 			}
 
 			ctx := context.Background()
+			normalizeAuthenticatorModel(&tt.data)
 			req.Plan.Set(ctx, &tt.data)
+			normalizeAuthenticatorModel(&tt.state)
 			req.State.Set(ctx, &tt.state)
 
 			r.Update(ctx, req, resp)
@@ -533,10 +540,12 @@ func TestAuthenticatorResource_Delete(t *testing.T) {
 		{
 			name: "deletion of authenticator with annotations",
 			data: AuthenticatorResourceModel{
-				Type:        types.StringValue("authn-jwt"),
-				Name:        types.StringValue("prod-jwt"),
-				Enabled:     types.BoolValue(true),
-				Annotations: map[string]string{"env": "prod"},
+				Type:    types.StringValue("authn-jwt"),
+				Name:    types.StringValue("prod-jwt"),
+				Enabled: types.BoolValue(true),
+				Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{
+					"env": types.StringValue("prod"),
+				}),
 				Owner: types.ObjectNull(map[string]attr.Type{
 					"kind": types.StringType,
 					"id":   types.StringType,
@@ -588,6 +597,7 @@ func TestAuthenticatorResource_Delete(t *testing.T) {
 			}
 
 			ctx := context.Background()
+			normalizeAuthenticatorModel(&tt.data)
 			req.State.Set(ctx, &tt.data)
 
 			r.Delete(ctx, req, resp)
@@ -603,4 +613,12 @@ func getAuthenticatorTestSchema() schema.Schema {
 	var schemaResp resource.SchemaResponse
 	r.Schema(context.Background(), resource.SchemaRequest{}, &schemaResp)
 	return schemaResp.Schema
+}
+
+// normalizeAuthenticatorModel fixes up types.Map/types.List fields left at
+// their Go zero value in hand-built AuthenticatorResourceModel test literals
+// (see normalizeMap).
+func normalizeAuthenticatorModel(data *AuthenticatorResourceModel) {
+	data.Annotations = normalizeMap(data.Annotations, types.StringType)
+	data.Data = normalizeObject(data.Data, authenticatorDataAttrTypes)
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/doodlesbykumbi/conjur-policy-go/pkg/conjurpolicy"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -56,20 +57,28 @@ type SecretResource struct {
 }
 
 type SecretResourceModel struct {
-	Branch         types.String       `tfsdk:"branch"`
-	Name           types.String       `tfsdk:"name"`
-	MimeType       types.String       `tfsdk:"mime_type"`
-	Value          types.String       `tfsdk:"value"`
-	ValueWO        types.String       `tfsdk:"value_wo"`
-	ValueWOVersion types.Int32        `tfsdk:"value_wo_version"`
-	Annotations    map[string]string  `tfsdk:"annotations"`
-	Permissions    []SecretPermission `tfsdk:"permissions"`
+	Branch         types.String `tfsdk:"branch"`
+	Name           types.String `tfsdk:"name"`
+	MimeType       types.String `tfsdk:"mime_type"`
+	Value          types.String `tfsdk:"value"`
+	ValueWO        types.String `tfsdk:"value_wo"`
+	ValueWOVersion types.Int32  `tfsdk:"value_wo_version"`
+	Annotations    types.Map    `tfsdk:"annotations"`
+	Permissions    types.List   `tfsdk:"permissions"`
 }
 
 type SecretPermission struct {
 	Subject    SecretSubject `tfsdk:"subject"`
 	Privileges types.List    `tfsdk:"privileges"`
 }
+
+var secretPermissionObjectType = types.ObjectType{AttrTypes: map[string]attr.Type{
+	"subject": types.ObjectType{AttrTypes: map[string]attr.Type{
+		"id":   types.StringType,
+		"kind": types.StringType,
+	}},
+	"privileges": types.ListType{ElemType: types.StringType},
+}}
 
 type SecretSubject struct {
 	Id   types.String `tfsdk:"id"`
@@ -212,9 +221,8 @@ func (r *SecretResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 
-	newSecret, err := r.buildSecretPayload(&data)
-	if err != nil {
-		resp.Diagnostics.AddError("Error Building Secret Payload", fmt.Sprintf("Could not build secret payload: %s", err))
+	newSecret := r.buildSecretPayload(ctx, &data, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
@@ -239,16 +247,15 @@ func (r *SecretResource) Create(ctx context.Context, req resource.CreateRequest,
 
 	secretResp, err := r.client.CreateStaticSecret(newSecret)
 	if err != nil {
-		if isResponseDecodeErr(err) {
-			AddCreatedButUnparsedError(&resp.Diagnostics, "secret", branchQualifiedID(normalizeBranch(data.Branch.ValueString()), data.Name.ValueString()), err)
-			return
-		}
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create secret, got error: %s", err))
+		AddCreateError(&resp.Diagnostics, "secret", branchQualifiedID(normalizeBranch(data.Branch.ValueString()), data.Name.ValueString()), err)
 		return
 	}
 
 	// Assume permissions in the model are correct since it was just created (otherwise we would need a separate request to evaluate them)
-	_ = r.parseSecretResponse(*secretResp, conjurapi.PermissionResponse{}, &data)
+	r.parseSecretResponse(ctx, *secretResp, conjurapi.PermissionResponse{}, &data, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	tflog.Trace(ctx, "created secret resource")
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
@@ -283,9 +290,8 @@ func (r *SecretResource) Read(ctx context.Context, req resource.ReadRequest, res
 	// 	return
 	// }
 
-	err = r.parseSecretResponse(*secretResp, conjurapi.PermissionResponse{}, &data)
-	if err != nil {
-		resp.Diagnostics.AddError("Error Parsing Secret Response", fmt.Sprintf("Could not parse secret response: %s", err))
+	r.parseSecretResponse(ctx, *secretResp, conjurapi.PermissionResponse{}, &data, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
@@ -405,8 +411,10 @@ func (r *SecretResource) ImportState(ctx context.Context, req resource.ImportSta
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("branch"), branch)...)
 }
 
-// buildSecretPayload maps the resource model to an API payload
-func (r *SecretResource) buildSecretPayload(data *SecretResourceModel) (conjurapi.StaticSecret, error) {
+// buildSecretPayload maps the resource model to an API payload. Conversion
+// failures are reported through diagnostics; callers must check it before using
+// the result.
+func (r *SecretResource) buildSecretPayload(ctx context.Context, data *SecretResourceModel, diagnostics *diag.Diagnostics) conjurapi.StaticSecret {
 	secret := conjurapi.StaticSecret{
 		Name:   data.Name.ValueString(),
 		Branch: data.Branch.ValueString(),
@@ -417,9 +425,9 @@ func (r *SecretResource) buildSecretPayload(data *SecretResourceModel) (conjurap
 	if isSet(data.Value) {
 		secret.Value = data.Value.ValueString()
 	}
-	if len(data.Permissions) > 0 {
-		permissions := make([]conjurapi.Permission, len(data.Permissions))
-		for i, v := range data.Permissions {
+	if perms := modelsFromList[SecretPermission](ctx, data.Permissions, diagnostics); len(perms) > 0 {
+		permissions := make([]conjurapi.Permission, len(perms))
+		for i, v := range perms {
 			permission := conjurapi.Permission{}
 			if v.Subject.Id.ValueString() != "" && v.Subject.Kind.ValueString() != "" {
 				permission.Subject = conjurapi.Subject{
@@ -439,14 +447,14 @@ func (r *SecretResource) buildSecretPayload(data *SecretResourceModel) (conjurap
 		secret.Permissions = permissions
 	}
 
-	if len(data.Annotations) > 0 {
-		secret.Annotations = data.Annotations
+	if anns := mapAsStringMap(ctx, data.Annotations, diagnostics); len(anns) > 0 {
+		secret.Annotations = anns
 	}
 
-	return secret, nil
+	return secret
 }
 
-func (r *SecretResource) parseSecretResponse(secretResp conjurapi.StaticSecretResponse, permissionResp conjurapi.PermissionResponse, data *SecretResourceModel) error {
+func (r *SecretResource) parseSecretResponse(ctx context.Context, secretResp conjurapi.StaticSecretResponse, permissionResp conjurapi.PermissionResponse, data *SecretResourceModel, diagnostics *diag.Diagnostics) {
 	data.Name = types.StringValue(secretResp.Name)
 	data.Branch = types.StringValue(secretResp.Branch)
 	if secretResp.MimeType == "" {
@@ -476,14 +484,24 @@ func (r *SecretResource) parseSecretResponse(secretResp conjurapi.StaticSecretRe
 			}
 			permissions[i] = permission
 		}
-		data.Permissions = permissions
+		pv, diags := types.ListValueFrom(ctx, secretPermissionObjectType, permissions)
+		diagnostics.Append(diags...)
+		data.Permissions = pv
 	}
 
+	// The API omits an empty annotations map on the wire the same way it omits
+	// a genuinely absent one, so an empty response can't be told apart from
+	// "nothing to report here" - only overwrite data.Annotations when the API
+	// actually returned something, and otherwise leave whatever the caller
+	// already populated it with (the planned value on Create, the prior state
+	// on Read) so a planned `annotations = {}` survives instead of getting
+	// forced to null and tripping Terraform's "inconsistent result" check.
 	if len(secretResp.Annotations) != 0 {
-		data.Annotations = secretResp.Annotations
+		mv, diags := types.MapValueFrom(ctx, types.StringType, secretResp.Annotations)
+		diagnostics.Append(diags...)
+		data.Annotations = mv
 	}
 
-	return nil
 }
 
 func (r *SecretResource) generateSecretDeletionPolicy(data *SecretResourceModel) (string, error) {

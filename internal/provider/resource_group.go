@@ -14,6 +14,7 @@ import (
 	"github.com/doodlesbykumbi/conjur-policy-go/pkg/conjurpolicy"
 	"github.com/hashicorp/terraform-plugin-framework-validators/mapvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -86,10 +87,10 @@ type GroupResource struct {
 
 // GroupResourceModel describes the resource data model.
 type GroupResourceModel struct {
-	Name        types.String      `tfsdk:"name"`
-	Branch      types.String      `tfsdk:"branch"`
-	Owner       types.Object      `tfsdk:"owner"`
-	Annotations map[string]string `tfsdk:"annotations"`
+	Name        types.String `tfsdk:"name"`
+	Branch      types.String `tfsdk:"branch"`
+	Owner       types.Object `tfsdk:"owner"`
+	Annotations types.Map    `tfsdk:"annotations"`
 }
 
 func (r *GroupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -283,9 +284,9 @@ func (r *GroupResource) Create(ctx context.Context, req resource.CreateRequest, 
 	}
 
 	if r.isSaaS() {
-		r.createV2(&data, resp)
+		r.createV2(ctx, &data, resp)
 	} else {
-		r.createViaPolicy(&data, resp)
+		r.createViaPolicy(ctx, &data, resp)
 	}
 	if resp.Diagnostics.HasError() {
 		return
@@ -301,13 +302,13 @@ func (r *GroupResource) Create(ctx context.Context, req resource.CreateRequest, 
 // would fail to apply with "inconsistent result after apply". The V2 Group
 // model has no owner field - ValidateConfig only warns about owner on this
 // backend, so a configured owner is silently not sent.
-func (r *GroupResource) createV2(data *GroupResourceModel, resp *resource.CreateResponse) {
-	if _, err := r.client.CreateGroup(toV2Group(data)); err != nil {
-		if isResponseDecodeErr(err) {
-			AddCreatedButUnparsedError(&resp.Diagnostics, "group", groupIdentifier(data.Branch.ValueString(), data.Name.ValueString()), err)
-			return
-		}
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create group: %s", serverErrorDetail(err)))
+func (r *GroupResource) createV2(ctx context.Context, data *GroupResourceModel, resp *resource.CreateResponse) {
+	group := toV2Group(ctx, data, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if _, err := r.client.CreateGroup(group); err != nil {
+		AddCreateError(&resp.Diagnostics, "group", groupIdentifier(data.Branch.ValueString(), data.Name.ValueString()), err)
 	}
 }
 
@@ -317,10 +318,13 @@ func (r *GroupResource) createV2(data *GroupResourceModel, resp *resource.Create
 // The warning is best-effort: the existence check and the PATCH are not atomic, and Conjur has no create-if-absent
 // policy load, so a group created by another writer (e.g. a concurrent apply from a separate state) in between is
 // adopted without the warning.
-func (r *GroupResource) createViaPolicy(data *GroupResourceModel, resp *resource.CreateResponse) {
-	groupPolicy, err := r.generateGroupPolicy(data)
+func (r *GroupResource) createViaPolicy(ctx context.Context, data *GroupResourceModel, resp *resource.CreateResponse) {
+	groupPolicy, err := r.generateGroupPolicy(ctx, data, &resp.Diagnostics)
 	if err != nil {
 		resp.Diagnostics.AddError("Error Generating Policy", fmt.Sprintf("Could not generate group policy: %s", err))
+		return
+	}
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
@@ -375,13 +379,19 @@ func (r *GroupResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		return
 	}
 
+	stateAnnotations := mapAsStringMap(ctx, state.Annotations, &resp.Diagnostics)
+	planAnnotations := mapAsStringMap(ctx, plan.Annotations, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	identifier := groupIdentifier(plan.Branch.ValueString(), plan.Name.ValueString())
 	partial := state
-	partial.Annotations = maps.Clone(state.Annotations)
+	partialAnnotations := maps.Clone(stateAnnotations)
 
 	var alreadyAbsent []string
 	var failure string
-	for _, key := range annotationKeysToRemove(state.Annotations, plan.Annotations) {
+	for _, key := range annotationKeysToRemove(stateAnnotations, planAnnotations) {
 		err := r.client.DeleteGroupAnnotation(identifier, key)
 		if err != nil && !isNotFoundErr(err) {
 			failure = fmt.Sprintf("Unable to remove annotation %q from group %q: %s", key, identifier, serverErrorDetail(err))
@@ -390,20 +400,27 @@ func (r *GroupResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		if err != nil {
 			alreadyAbsent = append(alreadyAbsent, key)
 		}
-		delete(partial.Annotations, key)
+		delete(partialAnnotations, key)
 	}
 
 	if len(alreadyAbsent) > 0 {
 		resp.Diagnostics.AddWarning("Annotations Already Absent", fmt.Sprintf("The following annotations were already absent from group %q, so there was nothing to remove: %s. They may have been removed outside Terraform, or the group may no longer exist.", identifier, quotedList(alreadyAbsent)))
 	}
 
-	if failure == "" && annotationsNeedPatch(state.Annotations, plan.Annotations) {
-		if _, err := r.client.UpdateGroup(toV2Group(&plan)); err != nil {
+	if failure == "" && annotationsNeedPatch(stateAnnotations, planAnnotations) {
+		group := toV2Group(ctx, &plan, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if _, err := r.client.UpdateGroup(group); err != nil {
 			failure = fmt.Sprintf("Unable to update annotations of group %q: %s", identifier, serverErrorDetail(err))
 		}
 	}
 
 	if failure != "" {
+		mv, diags := types.MapValueFrom(ctx, types.StringType, partialAnnotations)
+		resp.Diagnostics.Append(diags...)
+		partial.Annotations = mv
 		resp.Diagnostics.Append(resp.State.Set(ctx, &partial)...)
 		resp.Diagnostics.AddError("Client Error", failure)
 		return
@@ -487,13 +504,13 @@ func (r *GroupResource) readV2(ctx context.Context, data *GroupResourceModel, re
 		return true
 	}
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read group %q: %s", identifier, serverErrorDetail(err)))
+		AddClientError(&resp.Diagnostics, "read", "group", identifier, err)
 		return false
 	}
 
 	data.Name = types.StringValue(strings.TrimSpace(data.Name.ValueString()))
 	data.Branch = types.StringValue(strings.TrimSpace(data.Branch.ValueString()))
-	r.applyGroupResponse(group, data)
+	r.applyGroupResponse(ctx, group, data, &resp.Diagnostics)
 	return false
 }
 
@@ -560,7 +577,7 @@ func (r *GroupResource) deleteV2(data *GroupResourceModel, resp *resource.Delete
 		return
 	}
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete group %q: %s", identifier, serverErrorDetail(err)))
+		AddClientError(&resp.Diagnostics, "delete", "group", identifier, err)
 	}
 }
 
@@ -621,22 +638,24 @@ func (r *GroupResource) ImportState(ctx context.Context, req resource.ImportStat
 // dictated by config, and overwriting them with the server's copy risks a
 // spurious replacement if the two differ only in leading/trailing slashes. owner
 // is never touched here - the V2 Group model has no such field.
-func (r *GroupResource) applyGroupResponse(g *conjurapi.Group, data *GroupResourceModel) {
-	if len(g.Annotations) == 0 && len(data.Annotations) == 0 {
+func (r *GroupResource) applyGroupResponse(ctx context.Context, g *conjurapi.Group, data *GroupResourceModel, diagnostics *diag.Diagnostics) {
+	if len(g.Annotations) == 0 && len(data.Annotations.Elements()) == 0 {
 		return
 	}
-	data.Annotations = g.Annotations
+	mv, diags := types.MapValueFrom(ctx, types.StringType, g.Annotations)
+	diagnostics.Append(diags...)
+	data.Annotations = mv
 }
 
 // toV2Group builds the conjurapi.Group payload sent to the V2 Groups API on
 // both create and update, normalizing branch the same way as groupIdentifier
 // so the two call sites can't drift out of sync. name is sent as configured:
 // ValidateConfig rejects surrounding whitespace, so there is nothing to trim.
-func toV2Group(data *GroupResourceModel) conjurapi.Group {
+func toV2Group(ctx context.Context, data *GroupResourceModel, diagnostics *diag.Diagnostics) conjurapi.Group {
 	return conjurapi.Group{
 		Name:        data.Name.ValueString(),
 		Branch:      normalizeBranch(data.Branch.ValueString()),
-		Annotations: data.Annotations,
+		Annotations: mapAsStringMap(ctx, data.Annotations, diagnostics),
 	}
 }
 
@@ -652,7 +671,7 @@ func groupIdentifier(branch, name string) string {
 	return branchQualifiedID(normalizeBranch(branch), strings.TrimSpace(name))
 }
 
-func (r *GroupResource) generateGroupPolicy(data *GroupResourceModel) (string, error) {
+func (r *GroupResource) generateGroupPolicy(ctx context.Context, data *GroupResourceModel, diagnostics *diag.Diagnostics) (string, error) {
 	group := conjurpolicy.Group{
 		Id: data.Name.ValueString(),
 	}
@@ -672,9 +691,9 @@ func (r *GroupResource) generateGroupPolicy(data *GroupResourceModel) (string, e
 		}
 	}
 
-	if len(data.Annotations) > 0 {
-		annotations := make(map[string]any)
-		for k, v := range data.Annotations {
+	if anns := mapAsStringMap(ctx, data.Annotations, diagnostics); len(anns) > 0 {
+		annotations := make(map[string]any, len(anns))
+		for k, v := range anns {
 			annotations[k] = v
 		}
 		group.Annotations = annotations

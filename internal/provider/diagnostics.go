@@ -36,6 +36,33 @@ func AddUpdatedButUnparsedError(d *diag.Diagnostics, noun, id string, err error)
 	d.AddError("Client Error", fmt.Sprintf("The update request for %s %q succeeded, but the response could not be parsed: %s. The Terraform state still holds the previous values; run `terraform apply -refresh-only` to reconcile it with Secrets Manager before applying again.", noun, id, sanitizeServerText(err.Error())))
 }
 
+// AddClientError reports a failed API call as "Unable to <verb> <noun>[ "<id>"]: <detail>". id may be empty when the object has no identifier yet or the call isn't tied to one. The detail is sanitized and carries the HTTP status code when available (see serverErrorDetail).
+func AddClientError(d *diag.Diagnostics, verb, noun, id string, err error) {
+	target := noun
+	if id != "" {
+		target = fmt.Sprintf("%s %q", noun, id)
+	}
+	d.AddError("Client Error", fmt.Sprintf("Unable to %s %s: %s", verb, target, serverErrorDetail(err)))
+}
+
+// AddCreateError reports a failed create call. A response decode error means the object was created server-side, so it gets the reconcile hint from AddCreatedButUnparsedError; anything else is a plain AddClientError. id must be the resource's import ID.
+func AddCreateError(d *diag.Diagnostics, noun, id string, err error) {
+	if isResponseDecodeErr(err) {
+		AddCreatedButUnparsedError(d, noun, id, err)
+		return
+	}
+	AddClientError(d, "create", noun, id, err)
+}
+
+// AddUpdateError is the update counterpart to AddCreateError, using AddUpdatedButUnparsedError for decode errors.
+func AddUpdateError(d *diag.Diagnostics, noun, id string, err error) {
+	if isResponseDecodeErr(err) {
+		AddUpdatedButUnparsedError(d, noun, id, err)
+		return
+	}
+	AddClientError(d, "update", noun, id, err)
+}
+
 // AddNotFoundRemovedWarning warns from Read that the object no longer exists, so it is removed from the state.
 func AddNotFoundRemovedWarning(d *diag.Diagnostics, noun, id string) {
 	d.AddWarning(notFoundSummary(noun), fmt.Sprintf("The %s %q was not found in Conjur and will be removed from the state. If you did not expect this, please check your Conjur instance to ensure the %s exists and can be managed by the provider identity.", noun, id, noun))

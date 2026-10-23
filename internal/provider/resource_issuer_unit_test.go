@@ -976,13 +976,13 @@ func TestIssuerResource_ErrorDetailIsSanitized(t *testing.T) {
 			name:           "create API error",
 			setupMock:      func(m *mocks.MockClientV2) { m.On("CreateIssuer", mock.Anything).Return(conjurapi.Issuer{}, serverErr) },
 			run:            func(r *IssuerResource) diag.Diagnostics { return runIssuerCreate(r, data).Diagnostics },
-			detailContains: []string{"Unable to create issuer, got error: status 500: boom [31m   dcba", "... (truncated)"},
+			detailContains: []string{"Unable to create issuer \"my-issuer\": status 500: boom [31m   dcba", "... (truncated)"},
 		},
 		{
 			name:           "read API error",
 			setupMock:      func(m *mocks.MockClientV2) { m.On("Issuer", "my-issuer").Return(conjurapi.Issuer{}, serverErr) },
 			run:            func(r *IssuerResource) diag.Diagnostics { return runIssuerRead(r, data).Diagnostics },
-			detailContains: []string{"Unable to read issuer, got error: status 500: boom [31m   dcba", "... (truncated)"},
+			detailContains: []string{"Unable to read issuer \"my-issuer\": status 500: boom [31m   dcba", "... (truncated)"},
 		},
 		{
 			name: "read response with an unsupported issuer type",

@@ -7,6 +7,7 @@ import (
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/doodlesbykumbi/conjur-policy-go/pkg/conjurpolicy"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/stretchr/testify/assert"
@@ -46,7 +47,7 @@ func TestBuildSecretPayload(t *testing.T) {
 		Branch:   types.StringValue("/my/branch"),
 		MimeType: types.StringValue("text/plain"),
 		Value:    types.StringValue("supersecret"),
-		Permissions: []SecretPermission{
+		Permissions: secretPermissions([]SecretPermission{
 			{
 				Subject: SecretSubject{
 					Id:   types.StringValue("alice"),
@@ -54,12 +55,15 @@ func TestBuildSecretPayload(t *testing.T) {
 				},
 				Privileges: types.ListValueMust(types.StringType, privs),
 			},
-		},
-		Annotations: map[string]string{"env": "dev"},
+		}),
+		Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{
+			"env": types.StringValue("dev"),
+		}),
 	}
 
-	secret, err := r.buildSecretPayload(model)
-	assert.NoError(t, err)
+	var diags diag.Diagnostics
+	secret := r.buildSecretPayload(context.Background(), model, &diags)
+	assert.False(t, diags.HasError())
 
 	assert.Equal(t, "my-secret", secret.Name)
 	assert.Equal(t, "/my/branch", secret.Branch)
@@ -103,21 +107,57 @@ func TestParseSecretResponse(t *testing.T) {
 		},
 	}
 
-	err := r.parseSecretResponse(secretResp, permResp, data)
-	assert.NoError(t, err)
+	var diags diag.Diagnostics
+	r.parseSecretResponse(context.Background(), secretResp, permResp, data, &diags)
+	assert.False(t, diags.HasError())
 	assert.Equal(t, "my-secret", data.Name.ValueString())
 	assert.Equal(t, "/branch", data.Branch.ValueString())
 	assert.Equal(t, "text/plain", data.MimeType.ValueString())
-	assert.Equal(t, "user1", data.Permissions[0].Subject.Id.ValueString())
-	assert.Equal(t, "user", data.Permissions[0].Subject.Kind.ValueString())
-	privs := data.Permissions[0].Privileges.Elements()
+	perms := modelsFromList[SecretPermission](context.Background(), data.Permissions, &diags)
+	require.Len(t, perms, 1)
+	assert.Equal(t, "user1", perms[0].Subject.Id.ValueString())
+	assert.Equal(t, "user", perms[0].Subject.Kind.ValueString())
+	privs := perms[0].Privileges.Elements()
 	var privStrs []string
 	for _, p := range privs {
 		privStrs = append(privStrs, p.(types.String).ValueString())
 	}
 
 	assert.ElementsMatch(t, []string{"read"}, privStrs)
-	assert.Equal(t, map[string]string{"env": "prod"}, data.Annotations)
+
+	var annotations map[string]string
+	diags.Append(data.Annotations.ElementsAs(context.Background(), &annotations, false)...)
+	require.False(t, diags.HasError())
+	assert.Equal(t, map[string]string{"env": "prod"}, annotations)
+}
+
+// TestParseSecretResponse_EmptyAnnotationsSurviveAPIRoundTrip guards against a
+// regression where a planned `annotations = {}` got clobbered back to null
+// because the API omits an empty map on the wire the same way it omits an
+// absent one, causing "Provider produced inconsistent result after apply".
+func TestParseSecretResponse_EmptyAnnotationsSurviveAPIRoundTrip(t *testing.T) {
+	r := &SecretResource{}
+
+	// Simulates Create: data already holds the planned (non-null, empty) map
+	// before the API response is parsed into it.
+	data := &SecretResourceModel{
+		Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{}),
+	}
+
+	secretResp := conjurapi.StaticSecretResponse{
+		StaticSecret: conjurapi.StaticSecret{
+			Name:   "my-secret",
+			Branch: "/branch",
+			// API omits annotations entirely when there are none to report.
+			Annotations: nil,
+		},
+	}
+
+	var diags diag.Diagnostics
+	r.parseSecretResponse(context.Background(), secretResp, conjurapi.PermissionResponse{}, data, &diags)
+	require.False(t, diags.HasError())
+
+	assert.False(t, data.Annotations.IsNull(), "planned empty map must not be forced to null by an API response with no annotations")
 }
 
 func TestGenerateSecretDeletionPolicy(t *testing.T) {

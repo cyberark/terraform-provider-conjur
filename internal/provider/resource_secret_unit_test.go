@@ -47,12 +47,15 @@ func TestSecretResource_Create(t *testing.T) {
 		{
 			name: "creation with optional fields",
 			data: SecretResourceModel{
-				Name:        types.StringValue("api-key"),
-				Branch:      types.StringValue("/data/production"),
-				Value:       types.StringValue("supersecret"),
-				MimeType:    types.StringValue("application/json"),
-				Annotations: map[string]string{"env": "prod", "team": "platform"},
-				Permissions: []SecretPermission{
+				Name:     types.StringValue("api-key"),
+				Branch:   types.StringValue("/data/production"),
+				Value:    types.StringValue("supersecret"),
+				MimeType: types.StringValue("application/json"),
+				Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{
+					"env":  types.StringValue("prod"),
+					"team": types.StringValue("platform"),
+				}),
+				Permissions: secretPermissions([]SecretPermission{
 					{
 						Subject: SecretSubject{
 							Id:   types.StringValue("user:bob"),
@@ -63,7 +66,7 @@ func TestSecretResource_Create(t *testing.T) {
 							types.StringValue("execute"),
 						}),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("CreateStaticSecret", mock.MatchedBy(func(s conjurapi.StaticSecret) bool {
@@ -133,6 +136,9 @@ func TestSecretResource_Create(t *testing.T) {
 				},
 			}
 
+			tt.data.Annotations = normalizeMap(tt.data.Annotations, types.StringType)
+
+			tt.data.Permissions = normalizeSecretPermissions(tt.data.Permissions)
 			req.Plan.Set(ctx, &tt.data)
 
 			r.Create(ctx, req, resp)
@@ -158,7 +164,7 @@ func TestSecretResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
 	}{
 		{name: "response body is not JSON", createErr: syntaxErr, errorContains: []string{`The create request for secret "data/test/db-password" succeeded, but the response could not be parsed`, "import it with `terraform import <resource address> \"data/test/db-password\"`, or delete it", syntaxErr.Error()}},
 		{name: "response body has the wrong JSON types", createErr: typeErr, errorContains: []string{`The create request for secret "data/test/db-password" succeeded, but the response could not be parsed`, "import it with `terraform import <resource address> \"data/test/db-password\"`, or delete it", typeErr.Error()}},
-		{name: "server error keeps the generic message", createErr: &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}, errorContains: []string{"Unable to create secret, got error"}},
+		{name: "server error keeps the generic message", createErr: &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}, errorContains: []string{`Unable to create secret "data/test/db-password": status 500`}},
 	}
 
 	for _, tt := range tests {
@@ -169,6 +175,8 @@ func TestSecretResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
 
 			ctx := context.Background()
 			req := resource.CreateRequest{Plan: tfsdk.Plan{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getSecretTestSchema()}, Config: buildConfigFromModel(data)}
+			data.Annotations = normalizeMap(data.Annotations, types.StringType)
+			data.Permissions = normalizeSecretPermissions(data.Permissions)
 			req.Plan.Set(ctx, &data)
 			resp := &resource.CreateResponse{State: tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getSecretTestSchema()}}
 
@@ -200,6 +208,8 @@ func TestSecretResource_Create_ParseFailureHintNormalizesBranch(t *testing.T) {
 
 			ctx := context.Background()
 			req := resource.CreateRequest{Plan: tfsdk.Plan{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getSecretTestSchema()}, Config: buildConfigFromModel(data)}
+			data.Annotations = normalizeMap(data.Annotations, types.StringType)
+			data.Permissions = normalizeSecretPermissions(data.Permissions)
 			req.Plan.Set(ctx, &data)
 			resp := &resource.CreateResponse{State: tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getSecretTestSchema()}}
 
@@ -309,7 +319,11 @@ func TestSecretResource_Read(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			req.State.Set(ctx, &tt.data)
+			tt.data.Annotations = normalizeMap(tt.data.Annotations, types.StringType)
+			tt.data.Permissions = normalizeSecretPermissions(tt.data.Permissions)
+			if d := req.State.Set(ctx, &tt.data); d.HasError() {
+				t.Fatalf("%v", d)
+			}
 
 			r.Read(ctx, req, resp)
 
@@ -393,6 +407,9 @@ func TestSecretResource_Update(t *testing.T) {
 				},
 			}
 
+			tt.data.Annotations = normalizeMap(tt.data.Annotations, types.StringType)
+
+			tt.data.Permissions = normalizeSecretPermissions(tt.data.Permissions)
 			req.Plan.Set(ctx, &tt.data)
 
 			r.Update(ctx, req, resp)
@@ -482,7 +499,11 @@ func TestSecretResource_Delete(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			req.State.Set(ctx, &tt.data)
+			tt.data.Annotations = normalizeMap(tt.data.Annotations, types.StringType)
+			tt.data.Permissions = normalizeSecretPermissions(tt.data.Permissions)
+			if d := req.State.Set(ctx, &tt.data); d.HasError() {
+				t.Fatalf("%v", d)
+			}
 
 			r.Delete(ctx, req, resp)
 
@@ -613,6 +634,8 @@ func buildConfigFromModel(data SecretResourceModel) tfsdk.Config {
 		Schema: getSecretTestSchema(),
 	}
 	ctx := context.Background()
+	data.Annotations = normalizeMap(data.Annotations, types.StringType)
+	data.Permissions = normalizeSecretPermissions(data.Permissions)
 	plan.Set(ctx, &data)
 
 	return tfsdk.Config{

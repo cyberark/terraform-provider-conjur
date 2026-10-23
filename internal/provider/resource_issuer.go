@@ -190,11 +190,7 @@ func (r *IssuerResource) Create(ctx context.Context, req resource.CreateRequest,
 
 	created, err := r.client.CreateIssuer(r.buildIssuerPayload(&data, aws))
 	if err != nil {
-		if isResponseDecodeErr(err) {
-			AddCreatedButUnparsedError(&resp.Diagnostics, "issuer", data.Id.ValueString(), err)
-			return
-		}
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create issuer, got error: %s", serverErrorDetail(err)))
+		AddCreateError(&resp.Diagnostics, "issuer", data.Id.ValueString(), err)
 		return
 	}
 
@@ -224,7 +220,7 @@ func (r *IssuerResource) Read(ctx context.Context, req resource.ReadRequest, res
 			resp.State.RemoveResource(ctx)
 			return
 		}
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read issuer, got error: %s", serverErrorDetail(err)))
+		AddClientError(&resp.Diagnostics, "read", "issuer", data.Id.ValueString(), err)
 		return
 	}
 
@@ -254,11 +250,7 @@ func (r *IssuerResource) Update(ctx context.Context, req resource.UpdateRequest,
 
 	updated, err := r.client.UpdateIssuer(data.Id.ValueString(), r.buildIssuerUpdatePayload(&data, aws))
 	if err != nil {
-		if isResponseDecodeErr(err) {
-			AddUpdatedButUnparsedError(&resp.Diagnostics, "issuer", data.Id.ValueString(), err)
-			return
-		}
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to update issuer, got error: %s", serverErrorDetail(err)))
+		AddUpdateError(&resp.Diagnostics, "issuer", data.Id.ValueString(), err)
 		return
 	}
 
@@ -288,7 +280,7 @@ func (r *IssuerResource) Delete(ctx context.Context, req resource.DeleteRequest,
 			AddAlreadyDeletedWarning(&resp.Diagnostics, "issuer", data.Id.ValueString())
 			return
 		}
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete issuer, got error: %s", serverErrorDetail(err)))
+		AddClientError(&resp.Diagnostics, "delete", "issuer", data.Id.ValueString(), err)
 		return
 	}
 
