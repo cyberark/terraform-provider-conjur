@@ -9,6 +9,7 @@ import (
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/cyberark/terraform-provider-conjur/internal/conjur/api"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -47,29 +48,45 @@ type AuthenticatorResource struct {
 
 // AuthenticatorResourceModel describes the resource data model.
 type AuthenticatorResourceModel struct {
-	Type        types.String            `tfsdk:"type"`
-	Name        types.String            `tfsdk:"name"`
-	Subtype     types.String            `tfsdk:"subtype"`
-	Enabled     types.Bool              `tfsdk:"enabled"`
-	Owner       types.Object            `tfsdk:"owner"`
-	Data        *AuthenticatorDataModel `tfsdk:"data"`
-	Annotations map[string]string       `tfsdk:"annotations"`
+	Type        types.String `tfsdk:"type"`
+	Name        types.String `tfsdk:"name"`
+	Subtype     types.String `tfsdk:"subtype"`
+	Enabled     types.Bool   `tfsdk:"enabled"`
+	Owner       types.Object `tfsdk:"owner"`
+	Data        types.Object `tfsdk:"data"`
+	Annotations types.Map    `tfsdk:"annotations"`
+}
+
+var authenticatorIdentityAttrTypes = map[string]attr.Type{
+	"identity_path":      types.StringType,
+	"token_app_property": types.StringType,
+	"claim_aliases":      types.MapType{ElemType: types.StringType},
+	"enforced_claims":    types.ListType{ElemType: types.StringType},
+}
+
+var authenticatorDataAttrTypes = map[string]attr.Type{
+	"audience":    types.StringType,
+	"jwks_uri":    types.StringType,
+	"issuer":      types.StringType,
+	"ca_cert":     types.StringType,
+	"public_keys": types.StringType,
+	"identity":    types.ObjectType{AttrTypes: authenticatorIdentityAttrTypes},
 }
 
 type AuthenticatorDataModel struct {
-	Audience   types.String                `tfsdk:"audience"`
-	JwksURI    types.String                `tfsdk:"jwks_uri"`
-	Issuer     types.String                `tfsdk:"issuer"`
-	CACert     types.String                `tfsdk:"ca_cert"`
-	PublicKeys types.String                `tfsdk:"public_keys"`
-	Identity   *AuthenticatorIdentityModel `tfsdk:"identity"`
+	Audience   types.String `tfsdk:"audience"`
+	JwksURI    types.String `tfsdk:"jwks_uri"`
+	Issuer     types.String `tfsdk:"issuer"`
+	CACert     types.String `tfsdk:"ca_cert"`
+	PublicKeys types.String `tfsdk:"public_keys"`
+	Identity   types.Object `tfsdk:"identity"`
 }
 
 type AuthenticatorIdentityModel struct {
-	IdentityPath     types.String      `tfsdk:"identity_path"`
-	TokenAppProperty types.String      `tfsdk:"token_app_property"`
-	ClaimAliases     map[string]string `tfsdk:"claim_aliases"`
-	EnforcedClaims   []string          `tfsdk:"enforced_claims"`
+	IdentityPath     types.String `tfsdk:"identity_path"`
+	TokenAppProperty types.String `tfsdk:"token_app_property"`
+	ClaimAliases     types.Map    `tfsdk:"claim_aliases"`
+	EnforcedClaims   types.List   `tfsdk:"enforced_claims"`
 }
 
 func (r *AuthenticatorResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -239,26 +256,19 @@ func (r *AuthenticatorResource) Create(ctx context.Context, req resource.CreateR
 		return
 	}
 
-	newAuthenticator, err := r.buildAuthenticatorPayload(&data)
-	if err != nil {
-		resp.Diagnostics.AddError("Error Building Authenticator Payload", fmt.Sprintf("Could not build authenticator payload: %s", err))
+	newAuthenticator := r.buildAuthenticatorPayload(ctx, &data, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
 	authenticatorResp, err := r.client.CreateAuthenticator(newAuthenticator)
 	if err != nil {
-		if isResponseDecodeErr(err) {
-			AddCreatedButUnparsedError(&resp.Diagnostics, "authenticator", data.Type.ValueString()+":"+data.Name.ValueString(), err)
-			return
-		}
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create authenticator, got error: %s", err))
+		AddCreateError(&resp.Diagnostics, "authenticator", data.Type.ValueString()+":"+data.Name.ValueString(), err)
 		return
 	}
 
-	// Parse the actual API response into the state (including computed attributes)
-	err = r.parseAuthenticatorResponse(authenticatorResp, &data)
-	if err != nil {
-		resp.Diagnostics.AddError("Error Parsing Authenticator Response", fmt.Sprintf("Could not parse authenticator response: %s", err))
+	r.parseAuthenticatorResponse(ctx, authenticatorResp, &data, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
@@ -280,13 +290,12 @@ func (r *AuthenticatorResource) Read(ctx context.Context, req resource.ReadReque
 
 	authenticatorResponse, err := r.client.GetAuthenticator(data.Type.ValueString(), data.Name.ValueString())
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read authenticator, got error: %s", err))
+		AddClientError(&resp.Diagnostics, "read", "authenticator", data.Type.ValueString()+":"+data.Name.ValueString(), err)
 		return
 	}
 
-	err = r.parseAuthenticatorResponse(authenticatorResponse, &data)
-	if err != nil {
-		resp.Diagnostics.AddError("Error Parsing Authenticator Response", fmt.Sprintf("Could not parse authenticator response: %s", err))
+	r.parseAuthenticatorResponse(ctx, authenticatorResponse, &data, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
@@ -302,20 +311,17 @@ func (r *AuthenticatorResource) Update(ctx context.Context, req resource.UpdateR
 	}
 	var data AuthenticatorResourceModel
 
-	// Read Terraform plan data into the model
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	// Read the stated data into the model
 	var state AuthenticatorResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	// Enable/disable the authenticator
 	err := r.client.EnableAuthenticator(data.Type.ValueString(), data.Name.ValueString(), data.Enabled.ValueBool())
 	if err != nil {
 		resp.Diagnostics.AddWarning("Unable to update the authenticator", fmt.Sprintf("Could not update authenticator for %q: %s", data.Name.ValueString(), err))
@@ -341,7 +347,7 @@ func (r *AuthenticatorResource) Delete(ctx context.Context, req resource.DeleteR
 
 	err := r.client.DeleteAuthenticator(data.Type.ValueString(), data.Name.ValueString())
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete authenticator, got error: %s", err))
+		AddClientError(&resp.Diagnostics, "delete", "authenticator", data.Type.ValueString()+":"+data.Name.ValueString(), err)
 		return
 	}
 
@@ -363,8 +369,10 @@ func (r *AuthenticatorResource) ImportState(ctx context.Context, req resource.Im
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("name"), parts[1])...)
 }
 
-// buildAuthenticatorPayload maps the resource model to an API payload
-func (r *AuthenticatorResource) buildAuthenticatorPayload(data *AuthenticatorResourceModel) (*conjurapi.AuthenticatorBase, error) {
+// buildAuthenticatorPayload maps the resource model to an API payload. All
+// failures are reported through diagnostics; callers must check it before using
+// the result.
+func (r *AuthenticatorResource) buildAuthenticatorPayload(ctx context.Context, data *AuthenticatorResourceModel, diagnostics *diag.Diagnostics) *conjurapi.AuthenticatorBase {
 	authenticator := conjurapi.AuthenticatorBase{
 		Type: data.Type.ValueString(),
 		Name: data.Name.ValueString(),
@@ -379,30 +387,27 @@ func (r *AuthenticatorResource) buildAuthenticatorPayload(data *AuthenticatorRes
 	}
 
 	owner, ownerDiags := ownerFromObject(data.Owner)
-	if err := diagsToError(ownerDiags); err != nil {
-		return nil, err
-	}
+	diagnostics.Append(ownerDiags...)
 	if owner != nil {
 		authenticator.Owner = &conjurapi.AuthOwner{Kind: owner.Kind, ID: owner.Id}
 	}
 
-	if authenticatorData, err := buildDataPayload(data.Data); err != nil {
-		return nil, err
-	} else if len(authenticatorData) > 0 {
+	if authenticatorData := buildDataPayload(ctx, data.Data, diagnostics); len(authenticatorData) > 0 {
 		authenticator.Data = authenticatorData
 	}
 
-	if len(data.Annotations) > 0 {
-		authenticator.Annotations = data.Annotations
+	if anns := mapAsStringMap(ctx, data.Annotations, diagnostics); len(anns) > 0 {
+		authenticator.Annotations = anns
 	}
 
-	return &authenticator, nil
+	return &authenticator
 }
 
 // buildDataPayload creates a nested Authenticator.Data object if provided
-func buildDataPayload(d *AuthenticatorDataModel) (map[string]interface{}, error) {
+func buildDataPayload(ctx context.Context, obj types.Object, diagnostics *diag.Diagnostics) map[string]interface{} {
+	d := modelFromObject[AuthenticatorDataModel](ctx, obj, diagnostics)
 	if d == nil {
-		return nil, nil
+		return nil
 	}
 
 	payload := map[string]any{}
@@ -414,39 +419,41 @@ func buildDataPayload(d *AuthenticatorDataModel) (map[string]interface{}, error)
 	if isSet(d.PublicKeys) {
 		var obj any
 		if err := json.Unmarshal([]byte(d.PublicKeys.ValueString()), &obj); err != nil {
-			return nil, fmt.Errorf("invalid JSON in public_keys: %w", err)
+			diagnostics.AddAttributeError(path.Root("data").AtName("public_keys"), "Invalid public_keys", fmt.Sprintf("invalid JSON in public_keys: %s", err))
+		} else {
+			payload["public_keys"] = obj
 		}
-		payload["public_keys"] = obj
 	}
 
-	if id := buildIdentityPayload(d.Identity); len(id) > 0 {
+	if id := buildIdentityPayload(ctx, d.Identity, diagnostics); len(id) > 0 {
 		payload["identity"] = id
 	}
 
-	return payload, nil
+	return payload
 }
 
-// buildDataPayload creates a nested Authenticator.Data.Identity object if provided
-func buildIdentityPayload(identity *AuthenticatorIdentityModel) map[string]interface{} {
+// buildIdentityPayload creates a nested Authenticator.Data.Identity object if provided
+func buildIdentityPayload(ctx context.Context, obj types.Object, diagnostics *diag.Diagnostics) map[string]interface{} {
+	identity := modelFromObject[AuthenticatorIdentityModel](ctx, obj, diagnostics)
 	if identity == nil {
 		return nil
 	}
-	payload := map[string]interface{}{}
+	payload := map[string]any{}
 
 	addIfNotNull(payload, "identity_path", identity.IdentityPath)
 	addIfNotNull(payload, "token_app_property", identity.TokenAppProperty)
 
-	if len(identity.ClaimAliases) > 0 {
-		payload["claim_aliases"] = identity.ClaimAliases
+	if aliases := mapAsStringMap(ctx, identity.ClaimAliases, diagnostics); len(aliases) > 0 {
+		payload["claim_aliases"] = aliases
 	}
-	if len(identity.EnforcedClaims) > 0 {
-		payload["enforced_claims"] = identity.EnforcedClaims
+	if claims := listAsStrings(ctx, identity.EnforcedClaims, diagnostics); len(claims) > 0 {
+		payload["enforced_claims"] = claims
 	}
 	return payload
 }
 
 // parseAuthenticatorResponse maps the API response to the resource model
-func (r *AuthenticatorResource) parseAuthenticatorResponse(authenticator *conjurapi.AuthenticatorResponse, data *AuthenticatorResourceModel) error {
+func (r *AuthenticatorResource) parseAuthenticatorResponse(ctx context.Context, authenticator *conjurapi.AuthenticatorResponse, data *AuthenticatorResourceModel, diagnostics *diag.Diagnostics) {
 	data.Type = types.StringValue(authenticator.Type)
 	data.Name = types.StringValue(authenticator.Name)
 	data.Subtype = stringOrNull(authenticator.Subtype)
@@ -468,20 +475,27 @@ func (r *AuthenticatorResource) parseAuthenticatorResponse(authenticator *conjur
 		})
 	}
 
-	if authenticatorData, err := parseDataFromMap(authenticator.Data); err != nil {
-		return err
-	} else {
-		data.Data = authenticatorData
-	}
+	data.Data = parseDataFromMap(ctx, authenticator.Data, diagnostics)
 
-	data.Annotations = authenticator.Annotations
-	return nil
+	// The API omits an empty annotations map on the wire the same way it omits
+	// a genuinely absent one, so a nil response can't be told apart from
+	// "nothing to report here" - only overwrite data.Annotations when the API
+	// actually returned something, and otherwise leave whatever the caller
+	// already populated it with (the planned value on Create, the prior state
+	// on Read) so a planned `annotations = {}` survives instead of getting
+	// forced to null and tripping Terraform's "inconsistent result" check.
+	if authenticator.Annotations != nil {
+		mv, diags := types.MapValueFrom(ctx, types.StringType, authenticator.Annotations)
+		diagnostics.Append(diags...)
+		data.Annotations = mv
+	}
 }
 
 // parseDataFromMap maps the API response nested Authenticator.Data object to the resource model
-func parseDataFromMap(data map[string]interface{}) (*AuthenticatorDataModel, error) {
+func parseDataFromMap(ctx context.Context, data map[string]any, diagnostics *diag.Diagnostics) types.Object {
+	null := types.ObjectNull(authenticatorDataAttrTypes)
 	if data == nil {
-		return nil, nil
+		return null
 	}
 
 	authenticatorData := &AuthenticatorDataModel{
@@ -494,55 +508,69 @@ func parseDataFromMap(data map[string]interface{}) (*AuthenticatorDataModel, err
 	if pk, ok := data["public_keys"]; ok {
 		raw, err := json.Marshal(pk)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON in public_keys: %w", err)
+			diagnostics.AddAttributeError(path.Root("data").AtName("public_keys"), "Invalid public_keys in API response", fmt.Sprintf("invalid JSON in public_keys: %s", err))
+			return null
 		}
 		authenticatorData.PublicKeys = types.StringValue(string(raw))
 	} else {
 		authenticatorData.PublicKeys = types.StringNull()
 	}
 
-	authenticatorData.Identity = parseIdentityFromMap(data)
+	authenticatorData.Identity = parseIdentityFromMap(ctx, data, diagnostics)
 
-	return authenticatorData, nil
+	obj, diags := types.ObjectValueFrom(ctx, authenticatorDataAttrTypes, authenticatorData)
+	diagnostics.Append(diags...)
+	return obj
 }
 
 // parseIdentityFromMap maps the API response nested Authenticator.Data.Identity object to the resource model
-func parseIdentityFromMap(data map[string]interface{}) *AuthenticatorIdentityModel {
-	raw, ok := data["identity"].(map[string]interface{})
+func parseIdentityFromMap(ctx context.Context, data map[string]any, diagnostics *diag.Diagnostics) types.Object {
+	raw, ok := data["identity"].(map[string]any)
 	if !ok {
-		return nil
+		return types.ObjectNull(authenticatorIdentityAttrTypes)
 	}
 
 	im := AuthenticatorIdentityModel{
 		IdentityPath:     stringFromMap(raw, "identity_path"),
 		TokenAppProperty: stringFromMap(raw, "token_app_property"),
+		ClaimAliases:     types.MapNull(types.StringType),
+		EnforcedClaims:   types.ListNull(types.StringType),
 	}
 
-	if aliases, ok := raw["claim_aliases"].(map[string]interface{}); ok {
-		im.ClaimAliases = make(map[string]string, len(aliases))
+	if aliases, ok := raw["claim_aliases"].(map[string]any); ok {
+		aliasMap := make(map[string]string, len(aliases))
 		for k, v := range aliases {
 			if str, ok := v.(string); ok {
-				im.ClaimAliases[k] = str
+				aliasMap[k] = str
 			}
 		}
+		mv, diags := types.MapValueFrom(ctx, types.StringType, aliasMap)
+		diagnostics.Append(diags...)
+		im.ClaimAliases = mv
 	}
-	if enforced, ok := raw["enforced_claims"].([]interface{}); ok {
+	if enforced, ok := raw["enforced_claims"].([]any); ok {
+		var claims []string
 		for _, v := range enforced {
 			if str, ok := v.(string); ok {
-				im.EnforcedClaims = append(im.EnforcedClaims, str)
+				claims = append(claims, str)
 			}
 		}
+		lv, diags := types.ListValueFrom(ctx, types.StringType, claims)
+		diagnostics.Append(diags...)
+		im.EnforcedClaims = lv
 	}
-	return &im
+	obj, diags := types.ObjectValueFrom(ctx, authenticatorIdentityAttrTypes, im)
+	diagnostics.Append(diags...)
+	return obj
 }
 
-func addIfNotNull(m map[string]interface{}, key string, v types.String) {
+func addIfNotNull(m map[string]any, key string, v types.String) {
 	if isSet(v) {
 		m[key] = v.ValueString()
 	}
 }
 
-func stringFromMap(m map[string]interface{}, key string) types.String {
+func stringFromMap(m map[string]any, key string) types.String {
 	if val, ok := m[key].(string); ok {
 		return types.StringValue(val)
 	}

@@ -51,6 +51,18 @@ func modelFromObject[M any](ctx context.Context, obj types.Object, diags *diag.D
 	return &model
 }
 
+// modelsFromList deserializes l into a []M, or returns nil (without adding
+// diagnostics) when l is null or unknown. It is the list counterpart to
+// modelFromObject.
+func modelsFromList[M any](ctx context.Context, l types.List, diags *diag.Diagnostics) []M {
+	if l.IsNull() || l.IsUnknown() {
+		return nil
+	}
+	var models []M
+	diags.Append(l.ElementsAs(ctx, &models, false)...)
+	return models
+}
+
 // applyOptionalModel deserializes obj into an *M via modelFromObject and, when
 // present, passes it to apply. It reports true when the caller should
 // continue: obj was null/unknown (nothing to apply), or apply ran

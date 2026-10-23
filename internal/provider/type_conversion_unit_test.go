@@ -183,3 +183,22 @@ func TestChangedPtr(t *testing.T) {
 	assert.Same(t, &two, changedPtr(&two, &one), "changed value is kept")
 	assert.Same(t, &one, changedPtr(&one, nil), "value with no prior state is kept")
 }
+
+// Unknown or null nested blocks (e.g. built by a dynamic expression that isn't
+// resolved until apply) must decode to "nothing yet" rather than an error.
+func TestNestedModelHelpers_NullAndUnknown(t *testing.T) {
+	ctx := context.Background()
+	var diags diag.Diagnostics
+
+	permType := secretPermissionObjectType
+	assert.Nil(t, modelsFromList[SecretPermission](ctx, types.ListUnknown(permType), &diags))
+	assert.Nil(t, modelsFromList[SecretPermission](ctx, types.ListNull(permType), &diags))
+	assert.Nil(t, modelFromObject[AuthenticatorDataModel](ctx, types.ObjectUnknown(authenticatorDataAttrTypes), &diags))
+	assert.Nil(t, buildIdentityPayload(ctx, types.ObjectUnknown(authenticatorIdentityAttrTypes), &diags))
+	assert.Empty(t, authnDescriptorsToAPI(ctx, types.ListUnknown(types.ObjectType{AttrTypes: map[string]attr.Type{
+		"type":       types.StringType,
+		"service_id": types.StringType,
+		"data":       types.MapType{ElemType: types.StringType},
+	}}), &diags))
+	assert.False(t, diags.HasError())
+}

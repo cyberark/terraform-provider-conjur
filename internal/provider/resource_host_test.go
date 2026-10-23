@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -33,26 +34,28 @@ func TestHostResource_Schema(t *testing.T) {
 
 func TestHostResource_buildHostPayload(t *testing.T) {
 	r := &HostResource{}
+	ctx := context.Background()
 
 	t.Run("Minimum host fields provided", func(t *testing.T) {
 		data := &HostResourceModel{
 			Name:   types.StringValue("test-host"),
 			Branch: types.StringValue("data"),
 			Type:   types.StringNull(),
-			AuthnDescriptors: []HostAuthnDescriptor{
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("api_key"),
 					ServiceID: types.StringNull(),
 				},
-			},
+			}),
 			RestrictedTo: types.ListNull(types.StringType),
-			Owner:        nil,
-			Annotations:  nil,
+			Owner:        ownerToObject(nil),
+			Annotations:  types.MapNull(types.StringType),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		assert.Equal(t, "test-host", host.Name)
 		assert.Equal(t, "data", host.Branch)
@@ -71,40 +74,41 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 			types.StringValue("192.168.1.0/24"),
 			types.StringValue("10.0.0.0/8"),
 		}
-		restrictedToList, _ := types.ListValueFrom(nil, types.StringType, restrictedToElements)
+		restrictedToList, _ := types.ListValueFrom(ctx, types.StringType, restrictedToElements)
 
 		data := &HostResourceModel{
 			Name:         types.StringValue("test-host"),
 			Branch:       types.StringValue("data/production"),
 			Type:         types.StringValue("jenkins"),
 			RestrictedTo: restrictedToList,
-			Owner: &HostOwnerModel{
+			Owner: hostOwnerObj(HostOwnerModel{
 				Kind: types.StringValue("group"),
 				ID:   types.StringValue("jenkins-admins"),
-			},
-			AuthnDescriptors: []HostAuthnDescriptor{
+			}),
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("jwt"),
 					ServiceID: types.StringValue("jwt-service"),
-					Data: map[string]string{
-						"sub": "test-subject",
-						"aud": "test-audience",
-					},
+					Data: types.MapValueMust(types.StringType, map[string]attr.Value{
+						"sub": types.StringValue("test-subject"),
+						"aud": types.StringValue("test-audience"),
+					}),
 				},
 				{
 					Type:      types.StringValue("jwt"),
 					ServiceID: types.StringValue("jenkins"),
 				},
-			},
-			Annotations: map[string]string{
-				"environment": "production",
-				"team":        "security",
-			},
+			}),
+			Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{
+				"environment": types.StringValue("production"),
+				"team":        types.StringValue("security"),
+			}),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		assert.Equal(t, "test-host", host.Name)
 		assert.Equal(t, "data/production", host.Branch)
@@ -146,20 +150,21 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 			Name:   types.StringValue("test-host"),
 			Branch: types.StringValue("data"),
 			Type:   types.StringNull(),
-			AuthnDescriptors: []HostAuthnDescriptor{
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("api_key"),
 					ServiceID: types.StringValue(""),
 				},
-			},
+			}),
 			RestrictedTo: types.ListNull(types.StringType),
-			Owner:        nil,
-			Annotations:  nil,
+			Owner:        ownerToObject(nil),
+			Annotations:  types.MapNull(types.StringType),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		assert.Len(t, host.AuthnDescriptors, 1)
 		assert.Equal(t, "api_key", host.AuthnDescriptors[0].Type)
@@ -171,21 +176,22 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 			Name:   types.StringValue("test-host"),
 			Branch: types.StringValue("data"),
 			Type:   types.StringNull(),
-			AuthnDescriptors: []HostAuthnDescriptor{
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("jwt"),
 					ServiceID: types.StringValue("jwt-service"),
-					Data:      map[string]string{},
+					Data:      types.MapValueMust(types.StringType, map[string]attr.Value{}),
 				},
-			},
+			}),
 			RestrictedTo: types.ListNull(types.StringType),
-			Owner:        nil,
-			Annotations:  nil,
+			Owner:        ownerToObject(nil),
+			Annotations:  types.MapNull(types.StringType),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		assert.Len(t, host.AuthnDescriptors, 1)
 		assert.Equal(t, "jwt", host.AuthnDescriptors[0].Type)
@@ -198,28 +204,29 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 			Name:   types.StringValue("test-host"),
 			Branch: types.StringValue("data"),
 			Type:   types.StringNull(),
-			AuthnDescriptors: []HostAuthnDescriptor{
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("jwt"),
 					ServiceID: types.StringValue("jwt-service"),
-					Data: map[string]string{
-						"aud": `["app1", "app2", "app3"]`,
-						"sub": "single-value",
+					Data: types.MapValueMust(types.StringType, map[string]attr.Value{
+						"aud": types.StringValue(`["app1", "app2", "app3"]`),
+						"sub": types.StringValue("single-value"),
 						// A comma is a legal URI character (e.g. a query
 						// string), and must be preserved unchanged since it
 						// has no meaning outside a JSON array value.
-						"iss": "https://issuer.example.com/path?a=1,2",
-					},
+						"iss": types.StringValue("https://issuer.example.com/path?a=1,2"),
+					}),
 				},
-			},
+			}),
 			RestrictedTo: types.ListNull(types.StringType),
-			Owner:        nil,
-			Annotations:  nil,
+			Owner:        ownerToObject(nil),
+			Annotations:  types.MapNull(types.StringType),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		require.NotNil(t, host.AuthnDescriptors[0].Data)
 		// A JSON array value is decoded into a []string.
@@ -235,31 +242,32 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 			Name:   types.StringValue("test-host"),
 			Branch: types.StringValue("data"),
 			Type:   types.StringNull(),
-			AuthnDescriptors: []HostAuthnDescriptor{
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("jwt"),
 					ServiceID: types.StringValue("jwt-service"),
-					Data: map[string]string{
+					Data: types.MapValueMust(types.StringType, map[string]attr.Value{
 						// Starts with "[" but isn't valid JSON: sent
 						// unchanged as a literal string rather than
 						// rejected, since there's no way to tell a
 						// malformed array apart from an intentional
 						// bracket-leading scalar.
-						"aud": "[redacted]",
+						"aud": types.StringValue("[redacted]"),
 						// Valid JSON, but not an array of strings (an
 						// array of numbers): also sent unchanged.
-						"sub": "[1, 2]",
-					},
+						"sub": types.StringValue("[1, 2]"),
+					}),
 				},
-			},
+			}),
 			RestrictedTo: types.ListNull(types.StringType),
-			Owner:        nil,
-			Annotations:  nil,
+			Owner:        ownerToObject(nil),
+			Annotations:  types.MapNull(types.StringType),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		require.NotNil(t, host.AuthnDescriptors[0].Data)
 		assert.Equal(t, "[redacted]", host.AuthnDescriptors[0].Data["aud"])
@@ -271,20 +279,21 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 			Name:   types.StringValue("test-host"),
 			Branch: types.StringValue("data"),
 			Type:   types.StringUnknown(),
-			AuthnDescriptors: []HostAuthnDescriptor{
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("jwt"),
 					ServiceID: types.StringUnknown(),
 				},
-			},
+			}),
 			RestrictedTo: types.ListNull(types.StringType),
-			Owner:        nil,
-			Annotations:  nil,
+			Owner:        ownerToObject(nil),
+			Annotations:  types.MapNull(types.StringType),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		// Should not be set when unknown
 		assert.Empty(t, host.Type)
@@ -298,20 +307,21 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 			Name:   types.StringValue("test-host"),
 			Branch: types.StringValue("data"),
 			Type:   types.StringNull(),
-			AuthnDescriptors: []HostAuthnDescriptor{
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("jwt"),
 					ServiceID: types.StringNull(),
 				},
-			},
+			}),
 			RestrictedTo: emptyList,
-			Owner:        nil,
-			Annotations:  nil,
+			Owner:        ownerToObject(nil),
+			Annotations:  types.MapNull(types.StringType),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		assert.Empty(t, host.RestrictedTo)
 	})
@@ -324,20 +334,21 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 			Name:   types.StringValue("test-host"),
 			Branch: types.StringValue("data"),
 			Type:   types.StringNull(),
-			AuthnDescriptors: []HostAuthnDescriptor{
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("jwt"),
 					ServiceID: types.StringNull(),
 				},
-			},
+			}),
 			RestrictedTo: restrictedToList,
-			Owner:        nil,
-			Annotations:  nil,
+			Owner:        ownerToObject(nil),
+			Annotations:  types.MapNull(types.StringType),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		assert.Len(t, host.RestrictedTo, 1)
 		assert.Equal(t, "127.0.0.1/32", host.RestrictedTo[0])
@@ -348,20 +359,21 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 			Name:   types.StringValue("test-host"),
 			Branch: types.StringValue("data"),
 			Type:   types.StringNull(),
-			AuthnDescriptors: []HostAuthnDescriptor{
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("jwt"),
 					ServiceID: types.StringNull(),
 				},
-			},
+			}),
 			RestrictedTo: types.ListNull(types.StringType),
-			Owner:        nil,
-			Annotations:  map[string]string{},
+			Owner:        ownerToObject(nil),
+			Annotations:  types.MapValueMust(types.StringType, map[string]attr.Value{}),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		assert.Empty(t, host.Annotations)
 	})
@@ -371,11 +383,13 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 			Name:   types.StringValue("test-host"),
 			Branch: types.StringValue("data"),
 			Type:   types.StringNull(),
-			AuthnDescriptors: []HostAuthnDescriptor{
+			AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 				{
 					Type:      types.StringValue("jwt"),
 					ServiceID: types.StringValue("jwt-service"),
-					Data:      map[string]string{"sub": "user1"},
+					Data: types.MapValueMust(types.StringType, map[string]attr.Value{
+						"sub": types.StringValue("user1"),
+					}),
 				},
 				{
 					Type:      types.StringValue("api_key"),
@@ -384,17 +398,18 @@ func TestHostResource_buildHostPayload(t *testing.T) {
 				{
 					Type:      types.StringValue("ldap"),
 					ServiceID: types.StringValue("ldap-service"),
-					Data:      map[string]string{}, // Empty data
+					Data:      types.MapValueMust(types.StringType, map[string]attr.Value{}), // Empty data
 				},
-			},
+			}),
 			RestrictedTo: types.ListNull(types.StringType),
-			Owner:        nil,
-			Annotations:  nil,
+			Owner:        ownerToObject(nil),
+			Annotations:  types.MapNull(types.StringType),
 		}
 
-		host, err := r.buildHostPayload(data)
+		var diags diag.Diagnostics
+		host := r.buildHostPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, host)
 		assert.Len(t, host.AuthnDescriptors, 3)
 

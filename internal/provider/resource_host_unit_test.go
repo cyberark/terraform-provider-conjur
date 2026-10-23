@@ -7,6 +7,7 @@ import (
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/cyberark/terraform-provider-conjur/internal/conjur/api/mocks"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -30,11 +31,11 @@ func TestHostResource_Create(t *testing.T) {
 				Name:         types.StringValue("test-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("CreateWorkload", mock.MatchedBy(func(w conjurapi.Workload) bool {
@@ -49,11 +50,11 @@ func TestHostResource_Create(t *testing.T) {
 				Name:         types.StringValue("error-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("CreateWorkload", mock.Anything).Return(nil, fmt.Errorf("permission denied"))
@@ -67,22 +68,25 @@ func TestHostResource_Create(t *testing.T) {
 				Name:   types.StringValue("prod-host"),
 				Branch: types.StringValue("data/production"),
 				Type:   types.StringValue("jenkins"),
-				Owner: &HostOwnerModel{
+				Owner: hostOwnerObj(HostOwnerModel{
 					Kind: types.StringValue("group"),
 					ID:   types.StringValue("admins"),
-				},
+				}),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type:      types.StringValue("jwt"),
 						ServiceID: types.StringValue("jwt-service"),
-						Data: map[string]string{
-							"sub": "test",
-							"aud": "myapp",
-						},
+						Data: types.MapValueMust(types.StringType, map[string]attr.Value{
+							"sub": types.StringValue("test"),
+							"aud": types.StringValue("myapp"),
+						}),
 					},
-				},
-				Annotations: map[string]string{"env": "prod", "team": "platform"},
+				}),
+				Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{
+					"env":  types.StringValue("prod"),
+					"team": types.StringValue("platform"),
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("CreateWorkload", mock.MatchedBy(func(w conjurapi.Workload) bool {
@@ -105,7 +109,7 @@ func TestHostResource_Create(t *testing.T) {
 				Name:         types.StringValue("multi-auth-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
@@ -113,7 +117,7 @@ func TestHostResource_Create(t *testing.T) {
 						Type:      types.StringValue("jwt"),
 						ServiceID: types.StringValue("jwt-prod"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("CreateWorkload", mock.MatchedBy(func(w conjurapi.Workload) bool {
@@ -147,6 +151,7 @@ func TestHostResource_Create(t *testing.T) {
 			}
 
 			ctx := context.Background()
+			normalizeHostModel(&tt.data)
 			req.Plan.Set(ctx, &tt.data)
 
 			r.Create(ctx, req, resp)
@@ -178,10 +183,10 @@ func TestHostResource_Update(t *testing.T) {
 				Name:         types.StringValue("test-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{Type: types.StringValue("api_key")},
 					{Type: types.StringValue("jwt"), ServiceID: types.StringValue("jwt-service")},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("UpdateWorkload", "data/test-host", mock.MatchedBy(func(f conjurapi.WorkloadFields) bool {
@@ -196,9 +201,9 @@ func TestHostResource_Update(t *testing.T) {
 				Name:         types.StringValue("test-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{Type: types.StringValue("api_key")},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("UpdateWorkload", "data/test-host", mock.MatchedBy(func(f conjurapi.WorkloadFields) bool {
@@ -213,9 +218,9 @@ func TestHostResource_Update(t *testing.T) {
 				Name:         types.StringValue("error-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{Type: types.StringValue("api_key")},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("UpdateWorkload", "data/error-host", mock.Anything).Return(nil, fmt.Errorf("permission denied"))
@@ -248,6 +253,7 @@ func TestHostResource_Update(t *testing.T) {
 			}
 
 			ctx := context.Background()
+			normalizeHostModel(&tt.data)
 			req.Plan.Set(ctx, &tt.data)
 
 			r.Update(ctx, req, resp)
@@ -257,7 +263,7 @@ func TestHostResource_Update(t *testing.T) {
 				var result HostResourceModel
 				resp.State.Get(ctx, &result)
 				assert.Equal(t, tt.data.Name.ValueString(), result.Name.ValueString())
-				assert.Len(t, result.AuthnDescriptors, len(tt.data.AuthnDescriptors))
+				assert.Len(t, result.AuthnDescriptors.Elements(), len(tt.data.AuthnDescriptors.Elements()))
 			}
 
 			mockV2.AssertExpectations(t)
@@ -280,11 +286,11 @@ func TestHostResource_Read(t *testing.T) {
 				Name:         types.StringValue("test-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("GetConfig").Return(conjurapi.Config{Account: "conjur"})
@@ -299,11 +305,11 @@ func TestHostResource_Read(t *testing.T) {
 				Name:         types.StringValue("missing-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("GetConfig").Return(conjurapi.Config{Account: "conjur"})
@@ -318,11 +324,11 @@ func TestHostResource_Read(t *testing.T) {
 				Name:         types.StringValue("error-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("GetConfig").Return(conjurapi.Config{Account: "conjur"})
@@ -338,11 +344,11 @@ func TestHostResource_Read(t *testing.T) {
 				Name:         types.StringValue("server-01"),
 				Branch:       types.StringValue("data/production/servers"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("GetConfig").Return(conjurapi.Config{Account: "conjur"})
@@ -362,11 +368,11 @@ func TestHostResource_Read(t *testing.T) {
 				Name:         types.StringValue("spiffe://prod.example.com/k8s-nodegroup/ns/myapp/sa/myapp"),
 				Branch:       types.StringValue("data/swa/trust-domains/prod.example.com/workloads"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("GetConfig").Return(conjurapi.Config{Account: "conjur"})
@@ -400,6 +406,7 @@ func TestHostResource_Read(t *testing.T) {
 			}
 
 			ctx := context.Background()
+			normalizeHostModel(&tt.data)
 			req.State.Set(ctx, &tt.data)
 
 			r.Read(ctx, req, resp)
@@ -440,11 +447,11 @@ func TestHostResource_Delete(t *testing.T) {
 				Name:         types.StringValue("test-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("DeleteWorkload", "data/test-host").Return([]byte{}, nil)
@@ -457,11 +464,11 @@ func TestHostResource_Delete(t *testing.T) {
 				Name:         types.StringValue("error-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("DeleteWorkload", "data/error-host").
@@ -476,11 +483,11 @@ func TestHostResource_Delete(t *testing.T) {
 				Name:         types.StringValue("server-01"),
 				Branch:       types.StringValue("data/production/servers"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("DeleteWorkload", "data/production/servers/server-01").Return([]byte{}, nil)
@@ -493,11 +500,11 @@ func TestHostResource_Delete(t *testing.T) {
 				Name:         types.StringValue("nonexistent-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("DeleteWorkload", "data/nonexistent-host").
@@ -531,6 +538,7 @@ func TestHostResource_Delete(t *testing.T) {
 			}
 
 			ctx := context.Background()
+			normalizeHostModel(&tt.data)
 			req.State.Set(ctx, &tt.data)
 
 			r.Delete(ctx, req, resp)
@@ -562,12 +570,14 @@ func TestHostResource_ValidateConfig(t *testing.T) {
 				Name:         types.StringValue("test-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("jwt"),
-						Data: map[string]string{"sub": "user1"},
+						Data: types.MapValueMust(types.StringType, map[string]attr.Value{
+							"sub": types.StringValue("user1"),
+						}),
 					},
-				},
+				}),
 			},
 			expectedError: false,
 		},
@@ -577,11 +587,11 @@ func TestHostResource_ValidateConfig(t *testing.T) {
 				Name:         types.StringValue("test-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("api_key"),
 					},
-				},
+				}),
 			},
 			expectedError: false,
 		},
@@ -591,7 +601,7 @@ func TestHostResource_ValidateConfig(t *testing.T) {
 				Name:             types.StringValue("test-host"),
 				Branch:           types.StringValue("data"),
 				RestrictedTo:     types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{},
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{}),
 			},
 			expectedError: true,
 			errorContains: "At least one authentication descriptor is required",
@@ -602,12 +612,14 @@ func TestHostResource_ValidateConfig(t *testing.T) {
 				Name:         types.StringValue("test-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue("jwt"),
-						Data: map[string]string{"aud": `["aud1", "aud2"]`},
+						Data: types.MapValueMust(types.StringType, map[string]attr.Value{
+							"aud": types.StringValue(`["aud1", "aud2"]`),
+						}),
 					},
-				},
+				}),
 			},
 			expectedError: false,
 		},
@@ -617,11 +629,11 @@ func TestHostResource_ValidateConfig(t *testing.T) {
 				Name:         types.StringValue("test-host"),
 				Branch:       types.StringValue("data"),
 				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: []HostAuthnDescriptor{
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
 					{
 						Type: types.StringValue(""),
 					},
-				},
+				}),
 			},
 			expectedError: true,
 			errorContains: "is missing a type",
@@ -640,6 +652,7 @@ func TestHostResource_ValidateConfig(t *testing.T) {
 			// resource unit tests (see buildServerConfigFromPlan).
 			plan := newPlanWithSchema(s)
 			ctx := context.Background()
+			normalizeHostModel(&tt.data)
 			plan.Set(ctx, &tt.data)
 
 			req := resource.ValidateConfigRequest{
@@ -654,5 +667,16 @@ func TestHostResource_ValidateConfig(t *testing.T) {
 
 			assertDiagOutcome(t, resp.Diagnostics, tt.expectedError, tt.errorContains)
 		})
+	}
+}
+
+// normalizeHostModel fixes up types.Map/types.List fields left at their Go
+// zero value in hand-built HostResourceModel test literals (see normalizeMap).
+func normalizeHostModel(data *HostResourceModel) {
+	data.Annotations = normalizeMap(data.Annotations, types.StringType)
+	data.RestrictedTo = normalizeList(data.RestrictedTo, types.StringType)
+	data.Owner = normalizeObject(data.Owner, ownerToObject(nil).AttributeTypes(context.Background()))
+	if data.AuthnDescriptors.ElementType(context.Background()) == nil {
+		data.AuthnDescriptors = hostDescriptors(nil)
 	}
 }

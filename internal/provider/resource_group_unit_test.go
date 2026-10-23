@@ -153,7 +153,7 @@ func TestGroupResource_Create(t *testing.T) {
 			data: GroupResourceModel{
 				Name:        types.StringValue("platform-team"),
 				Branch:      types.StringValue("data/teams"),
-				Annotations: map[string]string{"env": "prod", "department": "engineering"},
+				Annotations: annMap(map[string]string{"env": "prod", "department": "engineering"}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("GetConfig").Return(policyBackendConfig)
@@ -176,7 +176,7 @@ func TestGroupResource_Create(t *testing.T) {
 					Kind: "group",
 					Id:   "managers",
 				}),
-				Annotations: map[string]string{"team": "security", "level": "critical"},
+				Annotations: annMap(map[string]string{"team": "security", "level": "critical"}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("GetConfig").Return(policyBackendConfig)
@@ -190,7 +190,7 @@ func TestGroupResource_Create(t *testing.T) {
 			data: GroupResourceModel{
 				Name:        types.StringValue("developers"),
 				Branch:      types.StringValue("data/test"),
-				Annotations: map[string]string{"env": "prod"},
+				Annotations: annMap(map[string]string{"env": "prod"}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("GetConfig").Return(saasBackendConfig)
@@ -231,7 +231,7 @@ func TestGroupResource_Create(t *testing.T) {
 				mockV2.On("CreateGroup", mock.Anything).Return(nil, &response.ConjurError{Code: http.StatusUnauthorized, Message: "Unauthorized"})
 			},
 			expectedError: true,
-			errorContains: "Unable to create group: status 401: Unauthorized",
+			errorContains: `Unable to create group "data/test/error-group": status 401: Unauthorized`,
 		},
 	}
 
@@ -264,6 +264,7 @@ func TestGroupResource_Create(t *testing.T) {
 				// normalize to a proper null so Set actually populates req.Plan.Raw.
 				tt.data.Owner = types.ObjectNull(groupOwnerAttrTypes)
 			}
+			tt.data.Annotations = normalizeMap(tt.data.Annotations, types.StringType)
 			req.Plan.Set(ctx, &tt.data)
 
 			r.Create(ctx, req, resp)
@@ -293,7 +294,7 @@ func TestGroupResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
 	}{
 		{name: "response body is not JSON", createErr: syntaxErr, errorContains: []string{"succeeded, but the response could not be parsed", "terraform import <resource address> \"data/test/developers\"", syntaxErr.Error()}},
 		{name: "response body has the wrong JSON types", createErr: typeErr, errorContains: []string{"succeeded, but the response could not be parsed", "terraform import <resource address> \"data/test/developers\"", typeErr.Error()}},
-		{name: "server error keeps the generic message", createErr: &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}, errorContains: []string{"Unable to create group: status 500"}},
+		{name: "server error keeps the generic message", createErr: &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}, errorContains: []string{`Unable to create group "data/test/developers": status 500`}},
 	}
 
 	for _, tt := range tests {
@@ -304,7 +305,7 @@ func TestGroupResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
 
 			r := &GroupResource{client: mockV2}
 			ctx := context.Background()
-			data := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("/data/test/"), Owner: types.ObjectNull(groupOwnerAttrTypes)}
+			data := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("/data/test/"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: types.MapNull(types.StringType)}
 			req := resource.CreateRequest{Plan: tfsdk.Plan{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getGroupTestSchema()}}
 			require.False(t, req.Plan.Set(ctx, &data).HasError())
 			resp := &resource.CreateResponse{State: tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getGroupTestSchema()}}
@@ -561,6 +562,7 @@ func TestGroupResource_Read(t *testing.T) {
 			if tt.data.Owner.IsNull() {
 				tt.data.Owner = types.ObjectNull(groupOwnerAttrTypes)
 			}
+			tt.data.Annotations = normalizeMap(tt.data.Annotations, types.StringType)
 			req.State.Set(ctx, &tt.data)
 
 			r.Read(ctx, req, resp)
@@ -633,7 +635,7 @@ func TestGroupResource_SaaSAnnotationsState(t *testing.T) {
 
 			r := &GroupResource{client: mockV2}
 			ctx := context.Background()
-			data := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: tt.prior}
+			data := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: annMap(tt.prior)}
 			state := tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getGroupTestSchema()}
 
 			if tt.read {
@@ -654,7 +656,7 @@ func TestGroupResource_SaaSAnnotationsState(t *testing.T) {
 
 			var result GroupResourceModel
 			require.False(t, state.Get(ctx, &result).HasError())
-			assert.Equal(t, tt.expected, result.Annotations)
+			assert.Equal(t, tt.expected, annToGo(result.Annotations))
 			mockV2.AssertExpectations(t)
 		})
 	}
@@ -669,8 +671,8 @@ func TestGroupResource_Update_PolicyBackend(t *testing.T) {
 	r := &GroupResource{client: mockV2}
 
 	ctx := context.Background()
-	prior := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: map[string]string{"a": "1"}}
-	planned := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: map[string]string{"b": "2"}}
+	prior := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: annMap(map[string]string{"a": "1"})}
+	planned := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: annMap(map[string]string{"b": "2"})}
 	req := resource.UpdateRequest{Plan: newPlanWithSchema(getGroupTestSchema()), State: newStateWithSchema(getGroupTestSchema())}
 	require.False(t, req.Plan.Set(ctx, &planned).HasError())
 	require.False(t, req.State.Set(ctx, &prior).HasError())
@@ -691,8 +693,8 @@ func TestGroupResource_Update_NilClient(t *testing.T) {
 	r := &GroupResource{}
 
 	ctx := context.Background()
-	prior := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: map[string]string{"a": "1"}}
-	planned := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: map[string]string{"a": "2"}}
+	prior := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: annMap(map[string]string{"a": "1"})}
+	planned := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: annMap(map[string]string{"a": "2"})}
 	req := resource.UpdateRequest{Plan: newPlanWithSchema(getGroupTestSchema()), State: newStateWithSchema(getGroupTestSchema())}
 	require.False(t, req.Plan.Set(ctx, &planned).HasError())
 	require.False(t, req.State.Set(ctx, &prior).HasError())
@@ -713,7 +715,7 @@ func TestGroupResource_ServerErrorSanitized(t *testing.T) {
 	ctx := context.Background()
 	s := getGroupTestSchema()
 	serverErr := &response.ConjurError{Code: http.StatusInternalServerError, Message: "\x1b[31mboom\x1b[0m\n[INFO] fake log line\r\u202e"}
-	data := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: map[string]string{"a": "1"}}
+	data := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue("data/test"), Owner: types.ObjectNull(groupOwnerAttrTypes), Annotations: annMap(map[string]string{"a": "1"})}
 
 	create := func(r *GroupResource) diag.Diagnostics {
 		req := resource.CreateRequest{Plan: newPlanWithSchema(s)}
@@ -739,7 +741,7 @@ func TestGroupResource_ServerErrorSanitized(t *testing.T) {
 	update := func(planAnnotations map[string]string) func(r *GroupResource) diag.Diagnostics {
 		return func(r *GroupResource) diag.Diagnostics {
 			planned := data
-			planned.Annotations = planAnnotations
+			planned.Annotations = annMap(planAnnotations)
 			req := resource.UpdateRequest{Plan: newPlanWithSchema(s), State: newStateWithSchema(s)}
 			require.False(t, req.Plan.Set(ctx, &planned).HasError())
 			require.False(t, req.State.Set(ctx, &data).HasError())
@@ -871,8 +873,8 @@ func TestGroupResource_Update(t *testing.T) {
 			r := &GroupResource{client: mockV2}
 
 			ctx := context.Background()
-			prior := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue(tt.branch), Owner: tt.stateOwner, Annotations: tt.state}
-			planned := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue(tt.branch), Owner: tt.planOwner, Annotations: tt.plan}
+			prior := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue(tt.branch), Owner: tt.stateOwner, Annotations: annMap(tt.state)}
+			planned := GroupResourceModel{Name: types.StringValue("developers"), Branch: types.StringValue(tt.branch), Owner: tt.planOwner, Annotations: annMap(tt.plan)}
 			req := resource.UpdateRequest{Plan: newPlanWithSchema(getGroupTestSchema()), State: newStateWithSchema(getGroupTestSchema())}
 			require.False(t, req.Plan.Set(ctx, &planned).HasError())
 			require.False(t, req.State.Set(ctx, &prior).HasError())
@@ -890,7 +892,7 @@ func TestGroupResource_Update(t *testing.T) {
 
 			var result GroupResourceModel
 			require.False(t, resp.State.Get(ctx, &result).HasError())
-			assert.Equal(t, tt.wantAnnotations, result.Annotations)
+			assert.Equal(t, tt.wantAnnotations, annToGo(result.Annotations))
 			wantOwner := tt.planOwner
 			if tt.wantError != "" {
 				wantOwner = tt.stateOwner
@@ -1054,7 +1056,7 @@ func TestGroupResource_Delete(t *testing.T) {
 			data: GroupResourceModel{
 				Name:        types.StringValue("platform-team"),
 				Branch:      types.StringValue("data/teams"),
-				Annotations: map[string]string{"env": "prod"},
+				Annotations: annMap(map[string]string{"env": "prod"}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("GetConfig").Return(policyBackendConfig)
@@ -1153,6 +1155,7 @@ func TestGroupResource_Delete(t *testing.T) {
 			if tt.data.Owner.IsNull() {
 				tt.data.Owner = types.ObjectNull(groupOwnerAttrTypes)
 			}
+			tt.data.Annotations = normalizeMap(tt.data.Annotations, types.StringType)
 			req.State.Set(ctx, &tt.data)
 
 			r.Delete(ctx, req, resp)
@@ -1335,6 +1338,7 @@ func TestGroupResource_ValidateConfig_OwnerOnSaaS(t *testing.T) {
 			s := getGroupTestSchema()
 			plan := newPlanWithSchema(s)
 			ctx := context.Background()
+			data.Annotations = normalizeMap(data.Annotations, types.StringType)
 			plan.Set(ctx, &data)
 
 			req := resource.ValidateConfigRequest{
@@ -1578,6 +1582,7 @@ func runGroupValidateConfig(t *testing.T, r *GroupResource, data GroupResourceMo
 	s := getGroupTestSchema()
 	plan := newPlanWithSchema(s)
 	ctx := context.Background()
+	data.Annotations = normalizeMap(data.Annotations, types.StringType)
 	require.False(t, plan.Set(ctx, &data).HasError())
 
 	resp := &resource.ValidateConfigResponse{}
@@ -1782,8 +1787,30 @@ func TestGroupResource_ImportState_Validation(t *testing.T) {
 func TestGroupIdentifierAndToV2Group(t *testing.T) {
 	assert.Equal(t, "data/teams/admins", groupIdentifier("/data/teams/", "admins"))
 	assert.Equal(t, "data/teams/admins", groupIdentifier(" data/teams ", " admins "))
-	g := toV2Group(&GroupResourceModel{Name: types.StringValue("admins"), Branch: types.StringValue("/data/teams/"), Annotations: map[string]string{"a": "1"}})
+	var diags diag.Diagnostics
+	g := toV2Group(context.Background(), &GroupResourceModel{Name: types.StringValue("admins"), Branch: types.StringValue("/data/teams/"), Annotations: annMap(map[string]string{"a": "1"})}, &diags)
+	require.False(t, diags.HasError())
 	assert.Equal(t, "admins", g.Name)
 	assert.Equal(t, "data/teams", g.Branch)
 	assert.Equal(t, map[string]string{"a": "1"}, g.Annotations)
+}
+
+// annMap converts a plain map to a types.Map for hand-built model literals:
+// nil becomes null, anything else (including {}) a concrete map.
+func annMap(m map[string]string) types.Map {
+	if m == nil {
+		return types.MapNull(types.StringType)
+	}
+	v, _ := types.MapValueFrom(context.Background(), types.StringType, m)
+	return v
+}
+
+// annToGo is the inverse of annMap, for asserting on state read back.
+func annToGo(m types.Map) map[string]string {
+	if m.IsNull() || m.IsUnknown() {
+		return nil
+	}
+	var out map[string]string
+	m.ElementsAs(context.Background(), &out, false)
+	return out
 }

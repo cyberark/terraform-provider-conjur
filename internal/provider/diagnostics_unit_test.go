@@ -1,10 +1,13 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/cyberark/conjur-api-go/conjurapi/response"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -119,4 +122,57 @@ func TestUnparsedErrorsSanitizeServerText(t *testing.T) {
 			assert.Contains(t, detail, "... (truncated)")
 		})
 	}
+}
+
+func TestAddClientError(t *testing.T) {
+	apiErr := &response.ConjurError{Code: http.StatusForbidden, Message: "Forbidden"}
+
+	t.Run("includes the identifier and status code", func(t *testing.T) {
+		var d diag.Diagnostics
+		AddClientError(&d, "read", "group", "data/g", apiErr)
+
+		require.Len(t, d, 1)
+		assert.Equal(t, "Client Error", d[0].Summary())
+		assert.Equal(t, `Unable to read group "data/g": status 403: Forbidden`, d[0].Detail())
+	})
+
+	t.Run("omits the identifier when empty", func(t *testing.T) {
+		var d diag.Diagnostics
+		AddClientError(&d, "delete", "host", "", errors.New("boom"))
+
+		require.Len(t, d, 1)
+		assert.Equal(t, "Unable to delete host: boom", d[0].Detail())
+	})
+}
+
+func TestAddCreateAndUpdateError(t *testing.T) {
+	var decodeErr error
+	decodeErr = json.Unmarshal([]byte("<html>"), &struct{}{})
+	require.True(t, isResponseDecodeErr(decodeErr))
+	plain := errors.New("boom")
+
+	t.Run("create decode error gets the reconcile hint", func(t *testing.T) {
+		var d diag.Diagnostics
+		AddCreateError(&d, "issuer", "i", decodeErr)
+		require.Len(t, d, 1)
+		assert.Contains(t, d[0].Detail(), `The create request for issuer "i" succeeded`)
+	})
+	t.Run("create other error is a plain client error", func(t *testing.T) {
+		var d diag.Diagnostics
+		AddCreateError(&d, "issuer", "i", plain)
+		require.Len(t, d, 1)
+		assert.Equal(t, `Unable to create issuer "i": boom`, d[0].Detail())
+	})
+	t.Run("update decode error gets the reconcile hint", func(t *testing.T) {
+		var d diag.Diagnostics
+		AddUpdateError(&d, "issuer", "i", decodeErr)
+		require.Len(t, d, 1)
+		assert.Contains(t, d[0].Detail(), `The update request for issuer "i" succeeded`)
+	})
+	t.Run("update other error is a plain client error", func(t *testing.T) {
+		var d diag.Diagnostics
+		AddUpdateError(&d, "issuer", "i", plain)
+		require.Len(t, d, 1)
+		assert.Equal(t, `Unable to update issuer "i": boom`, d[0].Detail())
+	})
 }

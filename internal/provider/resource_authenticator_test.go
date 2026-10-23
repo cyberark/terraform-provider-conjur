@@ -7,8 +7,10 @@ import (
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -34,6 +36,7 @@ func TestAuthenticatorResource_Schema(t *testing.T) {
 
 func TestAuthenticatorResource_buildAuthenticatorPayload(t *testing.T) {
 	r := &AuthenticatorResource{}
+	ctx := context.Background()
 
 	t.Run("Minimum authenticator fields", func(t *testing.T) {
 		data := &AuthenticatorResourceModel{
@@ -42,13 +45,14 @@ func TestAuthenticatorResource_buildAuthenticatorPayload(t *testing.T) {
 			Subtype:     types.StringNull(),
 			Enabled:     types.BoolNull(),
 			Owner:       types.ObjectNull(map[string]attr.Type{}),
-			Data:        nil,
-			Annotations: nil,
+			Data:        types.ObjectNull(authenticatorDataAttrTypes),
+			Annotations: types.MapNull(types.StringType),
 		}
 
-		result, err := r.buildAuthenticatorPayload(data)
+		var diags diag.Diagnostics
+		result := r.buildAuthenticatorPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, result)
 		assert.Equal(t, "jwt", result.Type)
 		assert.Equal(t, "test-auth", result.Name)
@@ -76,31 +80,36 @@ func TestAuthenticatorResource_buildAuthenticatorPayload(t *testing.T) {
 				"kind": types.StringType,
 				"id":   types.StringType,
 			}, ownerAttrs),
-			Data: &AuthenticatorDataModel{
+			Data: authDataObj(AuthenticatorDataModel{
 				Audience:   types.StringValue("test-audience"),
 				JwksURI:    types.StringValue("https://example.com/jwks"),
 				Issuer:     types.StringValue("test-issuer"),
 				CACert:     types.StringValue("-----BEGIN CERTIFICATE-----"),
 				PublicKeys: types.StringValue(`{"key1": "value1", "key2": "value2"}`),
-				Identity: &AuthenticatorIdentityModel{
+				Identity: authIdentityObj(AuthenticatorIdentityModel{
 					IdentityPath:     types.StringValue("/identity/path"),
 					TokenAppProperty: types.StringValue("app_property"),
-					ClaimAliases: map[string]string{
-						"sub": "subject",
-						"aud": "audience",
-					},
-					EnforcedClaims: []string{"sub", "aud", "exp"},
-				},
-			},
-			Annotations: map[string]string{
-				"environment": "production",
-				"team":        "security",
-			},
+					ClaimAliases: types.MapValueMust(types.StringType, map[string]attr.Value{
+						"sub": types.StringValue("subject"),
+						"aud": types.StringValue("audience"),
+					}),
+					EnforcedClaims: types.ListValueMust(types.StringType, []attr.Value{
+						types.StringValue("sub"),
+						types.StringValue("aud"),
+						types.StringValue("exp"),
+					}),
+				}),
+			}),
+			Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{
+				"environment": types.StringValue("production"),
+				"team":        types.StringValue("security"),
+			}),
 		}
 
-		result, err := r.buildAuthenticatorPayload(data)
+		var diags diag.Diagnostics
+		result := r.buildAuthenticatorPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, result)
 		assert.Equal(t, "jwt", result.Type)
 		assert.Equal(t, "test-auth", result.Name)
@@ -159,13 +168,14 @@ func TestAuthenticatorResource_buildAuthenticatorPayload(t *testing.T) {
 			Subtype:     types.StringUnknown(),
 			Enabled:     types.BoolUnknown(),
 			Owner:       types.ObjectNull(map[string]attr.Type{}),
-			Data:        nil,
-			Annotations: nil,
+			Data:        types.ObjectNull(authenticatorDataAttrTypes),
+			Annotations: types.MapNull(types.StringType),
 		}
 
-		result, err := r.buildAuthenticatorPayload(data)
+		var diags diag.Diagnostics
+		result := r.buildAuthenticatorPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, result)
 		assert.Nil(t, result.Subtype)
 		assert.Nil(t, result.Enabled)
@@ -175,35 +185,36 @@ func TestAuthenticatorResource_buildAuthenticatorPayload(t *testing.T) {
 		data := &AuthenticatorResourceModel{
 			Type: types.StringValue("jwt"),
 			Name: types.StringValue("test-auth"),
-			Data: &AuthenticatorDataModel{
+			Data: authDataObj(AuthenticatorDataModel{
 				PublicKeys: types.StringValue("invalid-json"),
-			},
+			}),
 		}
 
-		result, err := r.buildAuthenticatorPayload(data)
+		var diags diag.Diagnostics
+		r.buildAuthenticatorPayload(ctx, data, &diags)
 
-		assert.Error(t, err)
-		assert.Nil(t, result)
-		assert.Contains(t, err.Error(), "invalid JSON in public_keys")
+		require.True(t, diags.HasError())
+		assert.Contains(t, diags.Errors()[0].Detail(), "invalid JSON in public_keys")
 	})
 
 	t.Run("Partial authenticator data", func(t *testing.T) {
 		data := &AuthenticatorResourceModel{
 			Type: types.StringValue("jwt"),
 			Name: types.StringValue("test-auth"),
-			Data: &AuthenticatorDataModel{
+			Data: authDataObj(AuthenticatorDataModel{
 				Audience:   types.StringValue("test-audience"),
 				JwksURI:    types.StringNull(),
 				Issuer:     types.StringValue("test-issuer"),
 				CACert:     types.StringNull(),
 				PublicKeys: types.StringNull(),
-				Identity:   nil,
-			},
+				Identity:   types.ObjectNull(authenticatorIdentityAttrTypes),
+			}),
 		}
 
-		result, err := r.buildAuthenticatorPayload(data)
+		var diags diag.Diagnostics
+		result := r.buildAuthenticatorPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, result)
 		require.NotNil(t, result.Data)
 		assert.Equal(t, "test-audience", result.Data["audience"])
@@ -218,19 +229,20 @@ func TestAuthenticatorResource_buildAuthenticatorPayload(t *testing.T) {
 		data := &AuthenticatorResourceModel{
 			Type: types.StringValue("jwt"),
 			Name: types.StringValue("test-auth"),
-			Data: &AuthenticatorDataModel{
-				Identity: &AuthenticatorIdentityModel{
+			Data: authDataObj(AuthenticatorDataModel{
+				Identity: authIdentityObj(AuthenticatorIdentityModel{
 					IdentityPath:     types.StringNull(),
 					TokenAppProperty: types.StringNull(),
-					ClaimAliases:     map[string]string{},
-					EnforcedClaims:   []string{},
-				},
-			},
+					ClaimAliases:     types.MapValueMust(types.StringType, map[string]attr.Value{}),
+					EnforcedClaims:   types.ListValueMust(types.StringType, []attr.Value{}),
+				}),
+			}),
 		}
 
-		result, err := r.buildAuthenticatorPayload(data)
+		var diags diag.Diagnostics
+		result := r.buildAuthenticatorPayload(ctx, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.NotNil(t, result)
 		// Data should be nil because identity payload would be empty
 		assert.Nil(t, result.Data)
@@ -239,6 +251,7 @@ func TestAuthenticatorResource_buildAuthenticatorPayload(t *testing.T) {
 
 func TestAuthenticatorResource_parseAuthenticatorResponse(t *testing.T) {
 	r := &AuthenticatorResource{}
+	ctx := context.Background()
 
 	t.Run("Minimal fields in response", func(t *testing.T) {
 		authenticator := &conjurapi.AuthenticatorResponse{
@@ -255,16 +268,43 @@ func TestAuthenticatorResource_parseAuthenticatorResponse(t *testing.T) {
 		}
 
 		data := &AuthenticatorResourceModel{}
-		err := r.parseAuthenticatorResponse(authenticator, data)
+		var diags diag.Diagnostics
+		r.parseAuthenticatorResponse(ctx, authenticator, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.Equal(t, "jwt", data.Type.ValueString())
 		assert.Equal(t, "test-auth", data.Name.ValueString())
 		assert.True(t, data.Subtype.IsNull())
 		assert.True(t, data.Enabled.IsNull())
 		assert.True(t, data.Owner.IsNull())
-		assert.Nil(t, data.Data)
-		assert.Nil(t, data.Annotations)
+		assert.True(t, data.Data.IsNull())
+		assert.True(t, data.Annotations.IsNull())
+	})
+
+	// Guards against a regression where a planned `annotations = {}` got
+	// clobbered back to null because the API omits an empty map on the wire
+	// the same way it omits an absent one, causing "Provider produced
+	// inconsistent result after apply".
+	t.Run("empty annotations survive an API response with none", func(t *testing.T) {
+		authenticator := &conjurapi.AuthenticatorResponse{
+			AuthenticatorBase: conjurapi.AuthenticatorBase{
+				Type:        "jwt",
+				Name:        "test-auth",
+				Annotations: nil,
+			},
+			Branch: "conjur/authn-jwt",
+		}
+
+		// Simulates Create: data already holds the planned (non-null, empty)
+		// map before the API response is parsed into it.
+		data := &AuthenticatorResourceModel{
+			Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{}),
+		}
+		var diags diag.Diagnostics
+		r.parseAuthenticatorResponse(ctx, authenticator, data, &diags)
+
+		require.False(t, diags.HasError())
+		assert.False(t, data.Annotations.IsNull(), "planned empty map must not be forced to null by an API response with no annotations")
 	})
 
 	t.Run("All response fields", func(t *testing.T) {
@@ -310,9 +350,10 @@ func TestAuthenticatorResource_parseAuthenticatorResponse(t *testing.T) {
 		}
 
 		data := &AuthenticatorResourceModel{}
-		err := r.parseAuthenticatorResponse(authenticator, data)
+		var diags diag.Diagnostics
+		r.parseAuthenticatorResponse(ctx, authenticator, data, &diags)
 
-		require.NoError(t, err)
+		require.False(t, diags.HasError())
 		assert.Equal(t, "jwt", data.Type.ValueString())
 		assert.Equal(t, "test-auth", data.Name.ValueString())
 		assert.Equal(t, "service", data.Subtype.ValueString())
@@ -324,37 +365,51 @@ func TestAuthenticatorResource_parseAuthenticatorResponse(t *testing.T) {
 		assert.Equal(t, "admin-group", data.Owner.Attributes()["id"].(types.String).ValueString())
 
 		// Check Data
-		require.NotNil(t, data.Data)
-		assert.Equal(t, "test-audience", data.Data.Audience.ValueString())
-		assert.Equal(t, "https://example.com/jwks", data.Data.JwksURI.ValueString())
-		assert.Equal(t, "test-issuer", data.Data.Issuer.ValueString())
-		assert.Equal(t, "-----BEGIN CERTIFICATE-----", data.Data.CACert.ValueString())
+		require.False(t, data.Data.IsNull())
+		var authData AuthenticatorDataModel
+		require.False(t, data.Data.As(ctx, &authData, basetypes.ObjectAsOptions{}).HasError())
+		assert.Equal(t, "test-audience", authData.Audience.ValueString())
+		assert.Equal(t, "https://example.com/jwks", authData.JwksURI.ValueString())
+		assert.Equal(t, "test-issuer", authData.Issuer.ValueString())
+		assert.Equal(t, "-----BEGIN CERTIFICATE-----", authData.CACert.ValueString())
 
 		// Check PublicKeys JSON marshaling
-		publicKeysJSON := data.Data.PublicKeys.ValueString()
+		publicKeysJSON := authData.PublicKeys.ValueString()
 		var parsedKeys map[string]interface{}
-		err = json.Unmarshal([]byte(publicKeysJSON), &parsedKeys)
+		err := json.Unmarshal([]byte(publicKeysJSON), &parsedKeys)
 		require.NoError(t, err)
 		assert.Equal(t, "value1", parsedKeys["key1"])
 		assert.Equal(t, "value2", parsedKeys["key2"])
 
 		// Check Identity
-		require.NotNil(t, data.Data.Identity)
-		assert.Equal(t, "/identity/path", data.Data.Identity.IdentityPath.ValueString())
-		assert.Equal(t, "app_property", data.Data.Identity.TokenAppProperty.ValueString())
+		require.False(t, authData.Identity.IsNull())
+		var identity AuthenticatorIdentityModel
+		require.False(t, authData.Identity.As(ctx, &identity, basetypes.ObjectAsOptions{}).HasError())
+		assert.Equal(t, "/identity/path", identity.IdentityPath.ValueString())
+		assert.Equal(t, "app_property", identity.TokenAppProperty.ValueString())
 
-		require.NotNil(t, data.Data.Identity.ClaimAliases)
-		assert.Equal(t, "subject", data.Data.Identity.ClaimAliases["sub"])
-		assert.Equal(t, "audience", data.Data.Identity.ClaimAliases["aud"])
+		var claimAliases map[string]string
+		require.False(t, identity.ClaimAliases.IsNull())
+		diags.Append(identity.ClaimAliases.ElementsAs(ctx, &claimAliases, false)...)
+		require.False(t, diags.HasError())
+		assert.Equal(t, "subject", claimAliases["sub"])
+		assert.Equal(t, "audience", claimAliases["aud"])
 
-		require.NotNil(t, data.Data.Identity.EnforcedClaims)
-		assert.Contains(t, data.Data.Identity.EnforcedClaims, "sub")
-		assert.Contains(t, data.Data.Identity.EnforcedClaims, "aud")
-		assert.Contains(t, data.Data.Identity.EnforcedClaims, "exp")
+		var enforcedClaims []string
+		require.False(t, identity.EnforcedClaims.IsNull())
+		diags.Append(identity.EnforcedClaims.ElementsAs(ctx, &enforcedClaims, false)...)
+		require.False(t, diags.HasError())
+		assert.Contains(t, enforcedClaims, "sub")
+		assert.Contains(t, enforcedClaims, "aud")
+		assert.Contains(t, enforcedClaims, "exp")
 
 		// Check Annotations
-		assert.Len(t, data.Annotations, 2)
-		assert.Equal(t, "production", data.Annotations["environment"])
-		assert.Equal(t, "security", data.Annotations["team"])
+		var annotations map[string]string
+		require.False(t, data.Annotations.IsNull())
+		diags.Append(data.Annotations.ElementsAs(ctx, &annotations, false)...)
+		require.False(t, diags.HasError())
+		assert.Len(t, annotations, 2)
+		assert.Equal(t, "production", annotations["environment"])
+		assert.Equal(t, "security", annotations["team"])
 	})
 }

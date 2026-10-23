@@ -8,6 +8,7 @@ import (
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/cyberark/terraform-provider-conjur/internal/conjur/api"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
@@ -43,13 +44,13 @@ type HostResource struct {
 
 // HostResourceModel describes the resource data model.
 type HostResourceModel struct {
-	Name             types.String          `tfsdk:"name"`
-	Branch           types.String          `tfsdk:"branch"`
-	Type             types.String          `tfsdk:"type"`
-	Owner            *HostOwnerModel       `tfsdk:"owner"`
-	RestrictedTo     types.List            `tfsdk:"restricted_to"`
-	AuthnDescriptors []HostAuthnDescriptor `tfsdk:"authn_descriptors"`
-	Annotations      map[string]string     `tfsdk:"annotations"`
+	Name             types.String `tfsdk:"name"`
+	Branch           types.String `tfsdk:"branch"`
+	Type             types.String `tfsdk:"type"`
+	Owner            types.Object `tfsdk:"owner"`
+	RestrictedTo     types.List   `tfsdk:"restricted_to"`
+	AuthnDescriptors types.List   `tfsdk:"authn_descriptors"`
+	Annotations      types.Map    `tfsdk:"annotations"`
 }
 
 type HostOwnerModel struct {
@@ -58,9 +59,9 @@ type HostOwnerModel struct {
 }
 
 type HostAuthnDescriptor struct {
-	Type      types.String      `tfsdk:"type"`
-	ServiceID types.String      `tfsdk:"service_id"`
-	Data      map[string]string `tfsdk:"data"`
+	Type      types.String `tfsdk:"type"`
+	ServiceID types.String `tfsdk:"service_id"`
+	Data      types.Map    `tfsdk:"data"`
 }
 
 func (r *HostResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -161,7 +162,15 @@ func (r *HostResource) ValidateConfig(ctx context.Context, req resource.Validate
 	ValidateBranch(data.Branch, &resp.Diagnostics, "branch")
 
 	// Validate authn_descriptors are not empty
-	if len(data.AuthnDescriptors) == 0 {
+	// An unknown list (e.g. built by a dynamic expression) can't be checked yet.
+	if data.AuthnDescriptors.IsUnknown() {
+		return
+	}
+	descriptors := modelsFromList[HostAuthnDescriptor](ctx, data.AuthnDescriptors, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if len(descriptors) == 0 {
 		resp.Diagnostics.AddError(
 			"Invalid authn_descriptors",
 			"At least one authentication descriptor is required.",
@@ -169,7 +178,7 @@ func (r *HostResource) ValidateConfig(ctx context.Context, req resource.Validate
 	}
 
 	// Validate each descriptor's type is set.
-	for i, descriptor := range data.AuthnDescriptors {
+	for i, descriptor := range descriptors {
 		if descriptor.Type.ValueString() == "" {
 			resp.Diagnostics.AddError(
 				"Invalid authn_descriptors",
@@ -191,15 +200,14 @@ func (r *HostResource) Create(ctx context.Context, req resource.CreateRequest, r
 		return
 	}
 
-	newHost, err := r.buildHostPayload(&data)
-	if err != nil {
-		resp.Diagnostics.AddError("Error Building Host Payload", fmt.Sprintf("Could not build host payload: %s", err))
+	newHost := r.buildHostPayload(ctx, &data, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	_, err = r.client.CreateWorkload(*newHost)
+	_, err := r.client.CreateWorkload(*newHost)
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create host, got error: %s", err))
+		AddClientError(&resp.Diagnostics, "create", "host", branchQualifiedID(data.Branch.ValueString(), data.Name.ValueString()), err)
 		return
 	}
 
@@ -230,7 +238,7 @@ func (r *HostResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 
 	// Remove the host if it has been removed from Conjur (or is inaccessible to the provider)
 	if !exists {
-		resp.Diagnostics.AddWarning("Host Not Found", fmt.Sprintf("The host %q was not found in Secrets Manager and will be removed from the state. If you did not expect this, please check your Secrets Manager instance to ensure the host exists and can be managed by the provider identity.", hostID))
+		AddNotFoundRemovedWarning(&resp.Diagnostics, "host", hostID)
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -256,12 +264,15 @@ func (r *HostResource) Update(ctx context.Context, req resource.UpdateRequest, r
 
 	hostID := branchQualifiedID(data.Branch.ValueString(), data.Name.ValueString())
 	update := conjurapi.WorkloadFields{
-		AuthnDescriptors: authnDescriptorsToAPI(data.AuthnDescriptors),
+		AuthnDescriptors: authnDescriptorsToAPI(ctx, data.AuthnDescriptors, &resp.Diagnostics),
+	}
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
 	_, err := r.client.UpdateWorkload(hostID, update)
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to update host, got error: %s", err))
+		AddClientError(&resp.Diagnostics, "update", "host", hostID, err)
 		return
 	}
 
@@ -283,7 +294,7 @@ func (r *HostResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 
 	_, err := r.client.DeleteWorkload(branchQualifiedID(data.Branch.ValueString(), data.Name.ValueString()))
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete host, got error: %s", err))
+		AddClientError(&resp.Diagnostics, "delete", "host", branchQualifiedID(data.Branch.ValueString(), data.Name.ValueString()), err)
 		return
 	}
 
@@ -291,15 +302,17 @@ func (r *HostResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-// buildHostPayload maps the resource model to an API payload
-func (r *HostResource) buildHostPayload(data *HostResourceModel) (*conjurapi.Workload, error) {
+// buildHostPayload maps the resource model to an API payload. Conversion
+// failures are reported through diagnostics; callers must check it before using
+// the result.
+func (r *HostResource) buildHostPayload(ctx context.Context, data *HostResourceModel, diagnostics *diag.Diagnostics) *conjurapi.Workload {
 
 	// Initialize with required fields
 	host := conjurapi.Workload{
 		Name:   data.Name.ValueString(),
 		Branch: data.Branch.ValueString(),
 	}
-	host.AuthnDescriptors = authnDescriptorsToAPI(data.AuthnDescriptors)
+	host.AuthnDescriptors = authnDescriptorsToAPI(ctx, data.AuthnDescriptors, diagnostics)
 
 	// Add optional fields only if they are set
 	if isSet(data.Type) {
@@ -314,23 +327,23 @@ func (r *HostResource) buildHostPayload(data *HostResourceModel) (*conjurapi.Wor
 		host.RestrictedTo = restrictedTo
 	}
 
-	if data.Owner != nil {
-		host.Owner = &conjurapi.Owner{
-			Kind: data.Owner.Kind.ValueString(),
-			Id:   data.Owner.ID.ValueString(),
-		}
+	owner, ownerDiags := ownerFromObject(data.Owner)
+	diagnostics.Append(ownerDiags...)
+	if owner != nil {
+		host.Owner = owner
 	}
 
-	if len(data.Annotations) > 0 {
-		host.Annotations = data.Annotations
+	if anns := mapAsStringMap(ctx, data.Annotations, diagnostics); len(anns) > 0 {
+		host.Annotations = anns
 	}
 
-	return &host, nil
+	return &host
 }
 
 // authnDescriptorsToAPI maps the resource model's authn_descriptors to the API's
 // AuthnDescriptor type, shared by Create (full payload) and Update (PATCH body).
-func authnDescriptorsToAPI(descriptors []HostAuthnDescriptor) []conjurapi.AuthnDescriptor {
+func authnDescriptorsToAPI(ctx context.Context, list types.List, diagnostics *diag.Diagnostics) []conjurapi.AuthnDescriptor {
+	descriptors := modelsFromList[HostAuthnDescriptor](ctx, list, diagnostics)
 	authnDescriptors := make([]conjurapi.AuthnDescriptor, len(descriptors))
 	for i, v := range descriptors {
 		descriptor := conjurapi.AuthnDescriptor{
@@ -341,12 +354,12 @@ func authnDescriptorsToAPI(descriptors []HostAuthnDescriptor) []conjurapi.AuthnD
 			descriptor.ServiceID = v.ServiceID.ValueString()
 		}
 
-		if len(v.Data) > 0 {
+		if dataMap := mapAsStringMap(ctx, v.Data, diagnostics); len(dataMap) > 0 {
 			// The client's AuthnDescriptor.Data is map[string]any (structure
 			// varies by authenticator type). A JSON array value is decoded
 			// into a []string; otherwise it is sent as-is.
-			descriptorData := make(map[string]any, len(v.Data))
-			for k, val := range v.Data {
+			descriptorData := make(map[string]any, len(dataMap))
+			for k, val := range dataMap {
 				descriptorData[k] = claimValueToAPI(val)
 			}
 			descriptor.Data = descriptorData

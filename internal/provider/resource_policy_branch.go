@@ -152,11 +152,7 @@ func (r *PolicyBranchResource) Create(ctx context.Context, req resource.CreateRe
 	created, err := r.client.CreateBranch(payload)
 	if err != nil {
 		tflog.Error(ctx, fmt.Sprintf("CreateBranch failed: %s", err))
-		if isResponseDecodeErr(err) {
-			AddCreatedButUnparsedError(&resp.Diagnostics, "policy branch", fullID, err)
-			return
-		}
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create policy branch: %s", err))
+		AddCreateError(&resp.Diagnostics, "policy branch", fullID, err)
 		return
 	}
 
@@ -188,7 +184,7 @@ func (r *PolicyBranchResource) Read(ctx context.Context, req resource.ReadReques
 		return
 	}
 	if err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read policy branch %q: %s", fullID, err))
+		AddClientError(&resp.Diagnostics, "read", "policy branch", fullID, err)
 		return
 	}
 
@@ -226,7 +222,7 @@ func (r *PolicyBranchResource) Delete(ctx context.Context, req resource.DeleteRe
 	tflog.Debug(ctx, fmt.Sprintf("Deleting branch: parent=%q, leaf=%q, fullID=%q", parent, leaf, fullID))
 
 	if _, err := r.client.DeleteBranch(fullID); err != nil {
-		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to delete policy branch %q: %s", fullID, err))
+		AddClientError(&resp.Diagnostics, "delete", "policy branch", fullID, err)
 	}
 
 	tflog.Trace(ctx, "Deleted policy branch resource")
