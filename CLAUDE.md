@@ -24,7 +24,7 @@ go build -o terraform-provider-conjur main.go   # quick local build
 Regenerate generated code/mocks after touching interfaces or the Conjur API client:
 
 ```sh
-./bin/regenerate.sh   # runs `go generate` + mockery
+./bin/regenerate_interfaces.sh   # runs `go generate` and mockery to generate interfaces and their mocked versions
 ```
 
 Regenerate provider documentation after changing schemas/examples:
@@ -47,16 +47,16 @@ Regenerate provider documentation after changing schemas/examples:
 
 - `main.go` — provider entrypoint; registers `internal/provider` with `terraform-plugin-framework`'s `providerserver`.
 - `internal/provider/` — all resources, data sources, and the ephemeral resource. Files follow `resource_<name>.go` / `data_source_<name>.go`, each with `_test.go` (acceptance) and `_unit_test.go` (unit) siblings.
-- `internal/conjur/` — Conjur API client wrapper; `internal/conjur/api/client_v2.gen.go` is **generated** (oapi-codegen) — edit the OpenAPI spec / regenerate, don't hand-edit.
+- `internal/conjur/` — Conjur API client wrapper; `internal/conjur/api/client_v2.go` is a **handwritten** interface with only the `conjurapi.ClientV2` methods the provider uses. To use another method, add it there with the same signature and regenerate the mock (see CONTRIBUTING.md).
 - `internal/policy/` — Conjur policy YAML handling.
 - `internal/swa/` — Secure Workload Access (SWA) API client and models, used by the `conjur_swa_*` resources.
-- `**/mocks/` — mockery-generated mocks; regenerate via `./bin/regenerate.sh`, don't hand-edit.
+- `**/mocks/` — mockery-generated mocks; regenerate via `./bin/regenerate_interfaces.sh`, don't hand-edit.
 - `docs/` — generated Terraform Registry documentation; regenerate via `./bin/generate_docs`, don't hand-edit directly.
 - `templates/`, `examples/` — source-of-truth inputs for doc generation (`templates/*.tmpl`, `examples/{resources,data-sources,provider}/*.tf`).
 - `tests/` — integration Terraform configs, organized by authn method (`api-key`, `jwt`, `iam`, `azure`, `gcp`, `cert`) and per-resource CRUD tests (`tests/resources/<resource>/{create,update}`).
 - `conf/policy/` — Conjur policy fixtures loaded before integration tests, one subfolder per authn method plus `common/`.
 - `demo/` — standalone example environment (docker-compose + `.tf` files) showing end-to-end provider usage; not part of the test suite.
-- `bin/` — dev scripts: `build`, `test`, `run_resource_tests`, `regenerate.sh`, `generate_docs`, `codecoverage.sh`, `utils.sh`.
+- `bin/` — dev scripts: `build`, `test`, `run_resource_tests`, `regenerate_interfaces.sh`, `generate_docs`, `codecoverage.sh`, `utils.sh`.
 - `Dockerfile.goreleaser` / `Dockerfile.terraform` / `Dockerfile.testfile` / `Dockerfile.tools` — images used by `docker-compose*.yml` for building and testing.
 - `.goreleaser.yml`, `terraform-registry-manifest.json` — release/publish config for the Terraform Registry.
 
@@ -64,6 +64,6 @@ Regenerate provider documentation after changing schemas/examples:
 
 - **Resources are SaaS-only in places**: `conjur_host`, `conjur_secret`, and all `conjur_swa_*` resources only work against Conjur Cloud (SaaS), not OSS/Enterprise — check the doc comments/README before assuming a resource works everywhere.
 - **Write-only attributes**: `conjur_secret` supports a write-only `value_wo` attribute that must never be persisted to state — preserve this behavior if touching secret import/read logic.
-- Never hand-edit generated files: `internal/conjur/api/client_v2.gen.go`, anything under `mocks/`, and everything in `docs/` — regenerate via the `bin/` scripts instead.
+- Never hand-edit generated files: anything under `mocks/`, `internal/swa/client/client.gen.go`, and everything in `docs/` — regenerate via the `bin/` scripts instead.
 - The `replace github.com/cyberark/conjur-api-go => ... latest` line in `go.mod` is rewritten by the automated release process — do not remove the marker comment above it.
 - Integration tests require Docker and network access to pull Conjur images; they are not run by plain `go test` — use `./bin/test`.

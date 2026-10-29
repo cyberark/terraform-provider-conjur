@@ -7,7 +7,6 @@ import (
 )
 
 //go:generate oapi-codegen --config=openapi-cfg.yaml ../api/openapi.yaml
-//go:generate mockery
 //go:generate goimports -w client.gen.go
 
 const (

@@ -27,7 +27,7 @@ type apiWrapper struct {
 }
 
 func (c *apiWrapper) CertificateIssue(issuerName string, issue conjurapi.Issue) (*conjurapi.CertificateResponse, error) {
-	return c.client.V2().CertificateIssue(issuerName, issue)
+	return c.client.CertificateIssue(issuerName, issue)
 }
 
 type certificateIssueDataSource struct {
@@ -167,7 +167,7 @@ func (d *certificateIssueDataSource) Read(ctx context.Context, req datasource.Re
 		Zone:     data.Zone.ValueString(),
 	}
 
-	tflog.Info(ctx, "Issuing certificate via Secrets Manager", map[string]interface{}{
+	tflog.Info(ctx, "Issuing certificate via Secrets Manager", map[string]any{
 		"issuer_name": data.IssuerName.ValueString(),
 		"common_name": data.CommonName.ValueString(),
 	})

@@ -14,7 +14,7 @@ Automated audit of code changes before opening a Pull Request. The skill analyze
 - Run `git diff` against the base branch (`main`).
 - Identify the changed components (see `CLAUDE.md` for the full layout):
   - `internal/provider/` — resources/data sources/ephemeral resources (`resource_<name>.go`, `data_source_<name>.go`), each with `_test.go` (acceptance) and `_unit_test.go` (unit) siblings
-  - `internal/conjur/` — Conjur API client wrapper; `internal/conjur/api/client_v2.gen.go` is generated (oapi-codegen)
+  - `internal/conjur/` — Conjur API client wrapper; `internal/conjur/api/client_v2.go` is a handwritten interface with only the methods the provider uses (its mock is generated)
   - `internal/policy/` — Conjur policy YAML handling
   - `internal/swa/` — Secure Workload Access (SWA) client/models for `conjur_swa_*` resources
   - `docs/`, `templates/`, `examples/` — generated Registry docs and their source templates
@@ -22,7 +22,7 @@ Automated audit of code changes before opening a Pull Request. The skill analyze
 ### 2. Multi-Persona Analysis
 
 - **Architect**:
-  - Any hand-edit of `internal/conjur/api/client_v2.gen.go`, anything under `mocks/`, or anything under `docs/` is a hard blocker — these are generated (`./bin/regenerate.sh`, `./bin/generate_docs`); the PR must instead touch the OpenAPI spec/generator config or `templates/`+`examples/`.
+  - Any hand-edit of `internal/swa/client/client.gen.go`, anything under `mocks/`, or anything under `docs/` is a hard blocker — these are generated (`./bin/regenerate_interfaces.sh`, `./bin/generate_docs`); the PR must instead touch the OpenAPI spec/generator config or `templates/`+`examples/`.
   - New resources/data sources should follow the existing `terraform-plugin-framework` pattern (not legacy SDKv2), matching the structure of existing `resource_*.go`/`data_source_*.go` files.
   - Check whether a new/changed resource is SaaS-only (like `conjur_host`, `conjur_secret`, all `conjur_swa_*`) vs. works against OSS/Enterprise too, and that this is documented correctly (doc comments + generated docs).
 - **Security**:
@@ -32,7 +32,7 @@ Automated audit of code changes before opening a Pull Request. The skill analyze
 - **Quality**:
   - New provider logic needs both a unit test (`*_unit_test.go`, no external services, `go test ./...`) and, where it touches real Conjur behavior, an acceptance test (`*_test.go` under `internal/provider`) runnable via `./bin/test --target oss|enterprise|cloud --test-case <case>`.
   - New/changed resources should have corresponding CRUD fixtures under `tests/resources/<resource>/{create,update}` when they support import/update.
-  - Mocks (mockery-generated, `.mockery.yaml`) must be regenerated via `./bin/regenerate.sh`, never hand-edited.
+  - Mocks (mockery-generated, `.mockery.yaml`) must be regenerated via `./bin/regenerate_interfaces.sh`, never hand-edited.
 
 ### 3. Standard Compliance
 
