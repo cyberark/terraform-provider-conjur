@@ -1,6 +1,9 @@
 #!/bin/bash
 set -exo pipefail
 
+# Use the internal Go module proxy when Jenkins provided one (see bin/go_proxy.sh)
+source "$(git rev-parse --show-toplevel)/bin/go_proxy.sh"
+
 JWT_TOKEN=""
 TOKENGCP="gcp/token"
 export GCP_TOKEN=$(cat $TOKENGCP)
@@ -27,7 +30,13 @@ esac
 
 mkdir -p "$output_dir"
 
-docker compose -f docker-compose.test.yml build
+if [ "${SKIP_IMAGE_BUILD:-}" = "true" ]; then
+  # The image was relayed from an AWS agent because this agent cannot reach
+  # Artifactory. Its module cache is baked in, so forbid any network fetch.
+  export GOPROXY=off
+else
+  docker compose -f docker-compose.test.yml build
+fi
 
 # Initialize a list of test cases to run (exclude Azure/IAM by default since they require extra setup)
 if [ -z "${TESTCASE:-}" ]; then

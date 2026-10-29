@@ -1,9 +1,18 @@
 services:
   conjur_test:
+    # Fixed name so the Jenkinsfile can relay the built image to the Azure agent
+    image: terraform-provider-conjur-test:local
     build:
       context: .
       dockerfile: Dockerfile.testfile
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+      secrets:
+        - gonetrc
     environment:
+      # Go module proxy for `go test` at run time (see bin/go_proxy.sh)
+      GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+      NETRC: /run/secrets/gonetrc
       CONJURAPI_LOG: stderr
       CONJUR_APPLIANCE_URL: ${CONJUR_APPLIANCE_URL}
       CONJUR_ACCOUNT: ${CONJUR_CLOUD_ACCOUNT}
@@ -31,3 +40,10 @@ services:
       - $PWD/conf/https_config:/conf/https_config
       - ./output:/terraform-provider-conjur/output
       - ./docs:/terraform-provider-conjur/docs
+    secrets:
+      - gonetrc
+
+secrets:
+  gonetrc:
+    # /dev/null (empty secret) unless bin/go_proxy.sh found Jenkins' .netrc
+    file: ${GO_NETRC_FILE:-/dev/null}

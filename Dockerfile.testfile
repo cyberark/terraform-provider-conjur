@@ -11,7 +11,10 @@ RUN update-ca-certificates
 # "text file busy" (ETXTBSY) failure.
 # See: https://github.com/hashicorp/terraform-plugin-testing/issues/429
 ARG TERRAFORM_VERSION=1.15.9
-RUN apk add --no-cache curl \
+ARG GOPROXY=https://proxy.golang.org,direct
+RUN --mount=type=secret,id=gonetrc \
+    if [ -s /run/secrets/gonetrc ]; then export NETRC=/run/secrets/gonetrc; fi && \
+    apk add --no-cache curl \
                gcc \
                git \
                bash \
@@ -34,5 +37,10 @@ RUN apk add --no-cache curl \
 WORKDIR /terraform-provider-conjur
 
 COPY . .
+
+RUN --mount=type=secret,id=gonetrc \
+    if [ -f vendor/modules.txt ]; then echo "vendor/ present, skipping go mod download"; exit 0; fi && \
+    if [ -s /run/secrets/gonetrc ]; then export NETRC=/run/secrets/gonetrc; fi && \
+    go mod download
 
 CMD ["/bin/bash"]

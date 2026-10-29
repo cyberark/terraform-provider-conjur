@@ -1,5 +1,8 @@
 #!/bin/bash -e
 
+# Use the internal Go module proxy when Jenkins provided one (see bin/go_proxy.sh)
+source "$(git rev-parse --show-toplevel)/bin/go_proxy.sh"
+
 docker compose -f docker-compose.test.yml build
 docker compose -f docker-compose.test.yml run -T \
   conjur_test bash -c "set -o pipefail; \
