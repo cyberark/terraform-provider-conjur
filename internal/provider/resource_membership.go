@@ -135,9 +135,14 @@ func (r *membershipResource) Read(ctx context.Context, req resource.ReadRequest,
 	fqGroup := fullyQualifiedID(r.client, "group", data.GroupID.ValueString())
 
 	memberships, err := r.client.RoleMemberships(fqMember)
-	if err != nil {
-		tflog.Trace(ctx, "Memberships lookup failed; removing from state")
+	if isNotFoundErr(err) {
+		tflog.Trace(ctx, "Member not found; removing membership from state")
+		AddNotFoundRemovedWarning(&resp.Diagnostics, "membership", data.ID.ValueString())
 		resp.State.RemoveResource(ctx)
+		return
+	}
+	if err != nil {
+		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read membership %q: %s", data.ID.ValueString(), serverErrorDetail(err)))
 		return
 	}
 

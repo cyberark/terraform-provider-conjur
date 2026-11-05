@@ -262,7 +262,7 @@ func TestPolicyBranchResource_Delete(t *testing.T) {
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("DeleteBranch", mock.MatchedBy(func(fullID string) bool {
 					return fullID == "data/test/my-branch"
-				})).Return([]byte("data/test/my-branch"), nil)
+				})).Return(nil)
 			},
 		},
 		{
@@ -277,7 +277,7 @@ func TestPolicyBranchResource_Delete(t *testing.T) {
 				Annotations: types.MapNull(types.StringType),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
-				mockV2.On("DeleteBranch", mock.Anything).Return(nil, fmt.Errorf("permission denied"))
+				mockV2.On("DeleteBranch", mock.Anything).Return(fmt.Errorf("permission denied"))
 			},
 			expectedError: true,
 			errorContains: "Unable to delete policy branch",

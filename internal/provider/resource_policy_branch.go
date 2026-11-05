@@ -221,7 +221,7 @@ func (r *PolicyBranchResource) Delete(ctx context.Context, req resource.DeleteRe
 
 	tflog.Debug(ctx, fmt.Sprintf("Deleting branch: parent=%q, leaf=%q, fullID=%q", parent, leaf, fullID))
 
-	if _, err := r.client.DeleteBranch(fullID); err != nil {
+	if err := r.client.DeleteBranch(fullID); err != nil {
 		AddClientError(&resp.Diagnostics, "delete", "policy branch", fullID, err)
 	}
 
@@ -258,11 +258,5 @@ func applyBranchResponse(ctx context.Context, br *conjurapi.Branch, parent, full
 	data.FullID = types.StringValue(fullID)
 	data.Owner = ownerToObject(br.Owner)
 
-	if br.Annotations != nil {
-		mv, d := types.MapValueFrom(ctx, types.StringType, br.Annotations)
-		diags.Append(d...)
-		data.Annotations = mv
-	} else {
-		data.Annotations = types.MapNull(types.StringType)
-	}
+	data.Annotations = stringMapAsMap(ctx, br.Annotations, types.MapNull(types.StringType), diags)
 }

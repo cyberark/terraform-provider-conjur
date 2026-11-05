@@ -56,7 +56,7 @@ func requireSWAResponseBody[T any](op string, body *T, diags *diag.Diagnostics) 
 }
 
 // splitSWAID splits a composite resource ID into exactly expectedParts segments.
-// It uses SplitN so that the last segment may itself contain slashes.
+// It uses strings.SplitN so that the last segment may itself contain slashes.
 func splitSWAID(id string, expectedParts int, format string) ([]string, error) {
 	parts := strings.SplitN(id, "/", expectedParts)
 	if len(parts) != expectedParts {

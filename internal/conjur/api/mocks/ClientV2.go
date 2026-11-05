@@ -688,6 +688,68 @@ func (_c *MockClientV2_CreateIssuer_Call) RunAndReturn(run func(issuer conjurapi
 	return _c
 }
 
+// CreateSafe provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) CreateSafe(safe conjurapi.Safe) (*conjurapi.Safe, error) {
+	ret := _mock.Called(safe)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateSafe")
+	}
+
+	var r0 *conjurapi.Safe
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(conjurapi.Safe) (*conjurapi.Safe, error)); ok {
+		return returnFunc(safe)
+	}
+	if returnFunc, ok := ret.Get(0).(func(conjurapi.Safe) *conjurapi.Safe); ok {
+		r0 = returnFunc(safe)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.Safe)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(conjurapi.Safe) error); ok {
+		r1 = returnFunc(safe)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_CreateSafe_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateSafe'
+type MockClientV2_CreateSafe_Call struct {
+	*mock.Call
+}
+
+// CreateSafe is a helper method to define mock.On call
+//   - safe conjurapi.Safe
+func (_e *MockClientV2_Expecter) CreateSafe(safe any) *MockClientV2_CreateSafe_Call {
+	return &MockClientV2_CreateSafe_Call{Call: _e.mock.On("CreateSafe", safe)}
+}
+
+func (_c *MockClientV2_CreateSafe_Call) Run(run func(safe conjurapi.Safe)) *MockClientV2_CreateSafe_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 conjurapi.Safe
+		if args[0] != nil {
+			arg0 = args[0].(conjurapi.Safe)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_CreateSafe_Call) Return(safe1 *conjurapi.Safe, err error) *MockClientV2_CreateSafe_Call {
+	_c.Call.Return(safe1, err)
+	return _c
+}
+
+func (_c *MockClientV2_CreateSafe_Call) RunAndReturn(run func(safe conjurapi.Safe) (*conjurapi.Safe, error)) *MockClientV2_CreateSafe_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CreateStaticSecret provides a mock function for the type MockClientV2
 func (_mock *MockClientV2) CreateStaticSecret(staticSecret conjurapi.StaticSecret) (*conjurapi.StaticSecretResponse, error) {
 	ret := _mock.Called(staticSecret)
@@ -870,31 +932,20 @@ func (_c *MockClientV2_DeleteAuthenticator_Call) RunAndReturn(run func(s string,
 }
 
 // DeleteBranch provides a mock function for the type MockClientV2
-func (_mock *MockClientV2) DeleteBranch(s string) ([]byte, error) {
+func (_mock *MockClientV2) DeleteBranch(s string) error {
 	ret := _mock.Called(s)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DeleteBranch")
 	}
 
-	var r0 []byte
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) ([]byte, error)); ok {
-		return returnFunc(s)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string) []byte); ok {
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string) error); ok {
 		r0 = returnFunc(s)
 	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]byte)
-		}
+		r0 = ret.Error(0)
 	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(s)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
+	return r0
 }
 
 // MockClientV2_DeleteBranch_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteBranch'
@@ -921,12 +972,12 @@ func (_c *MockClientV2_DeleteBranch_Call) Run(run func(s string)) *MockClientV2_
 	return _c
 }
 
-func (_c *MockClientV2_DeleteBranch_Call) Return(bytes []byte, err error) *MockClientV2_DeleteBranch_Call {
-	_c.Call.Return(bytes, err)
+func (_c *MockClientV2_DeleteBranch_Call) Return(err error) *MockClientV2_DeleteBranch_Call {
+	_c.Call.Return(err)
 	return _c
 }
 
-func (_c *MockClientV2_DeleteBranch_Call) RunAndReturn(run func(s string) ([]byte, error)) *MockClientV2_DeleteBranch_Call {
+func (_c *MockClientV2_DeleteBranch_Call) RunAndReturn(run func(s string) error) *MockClientV2_DeleteBranch_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1092,6 +1143,63 @@ func (_c *MockClientV2_DeleteIssuer_Call) Return(err error) *MockClientV2_Delete
 }
 
 func (_c *MockClientV2_DeleteIssuer_Call) RunAndReturn(run func(s string, b bool) error) *MockClientV2_DeleteIssuer_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteSafe provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) DeleteSafe(s string, s1 string) error {
+	ret := _mock.Called(s, s1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteSafe")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string, string) error); ok {
+		r0 = returnFunc(s, s1)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockClientV2_DeleteSafe_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteSafe'
+type MockClientV2_DeleteSafe_Call struct {
+	*mock.Call
+}
+
+// DeleteSafe is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+func (_e *MockClientV2_Expecter) DeleteSafe(s any, s1 any) *MockClientV2_DeleteSafe_Call {
+	return &MockClientV2_DeleteSafe_Call{Call: _e.mock.On("DeleteSafe", s, s1)}
+}
+
+func (_c *MockClientV2_DeleteSafe_Call) Run(run func(s string, s1 string)) *MockClientV2_DeleteSafe_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_DeleteSafe_Call) Return(err error) *MockClientV2_DeleteSafe_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockClientV2_DeleteSafe_Call) RunAndReturn(run func(s string, s1 string) error) *MockClientV2_DeleteSafe_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1329,6 +1437,74 @@ func (_c *MockClientV2_GetConfig_Call) Return(config conjurapi.Config) *MockClie
 }
 
 func (_c *MockClientV2_GetConfig_Call) RunAndReturn(run func() conjurapi.Config) *MockClientV2_GetConfig_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetSafe provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) GetSafe(s string, s1 string) (*conjurapi.Safe, error) {
+	ret := _mock.Called(s, s1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetSafe")
+	}
+
+	var r0 *conjurapi.Safe
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string) (*conjurapi.Safe, error)); ok {
+		return returnFunc(s, s1)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string) *conjurapi.Safe); ok {
+		r0 = returnFunc(s, s1)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.Safe)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string) error); ok {
+		r1 = returnFunc(s, s1)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_GetSafe_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetSafe'
+type MockClientV2_GetSafe_Call struct {
+	*mock.Call
+}
+
+// GetSafe is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+func (_e *MockClientV2_Expecter) GetSafe(s any, s1 any) *MockClientV2_GetSafe_Call {
+	return &MockClientV2_GetSafe_Call{Call: _e.mock.On("GetSafe", s, s1)}
+}
+
+func (_c *MockClientV2_GetSafe_Call) Run(run func(s string, s1 string)) *MockClientV2_GetSafe_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_GetSafe_Call) Return(safe *conjurapi.Safe, err error) *MockClientV2_GetSafe_Call {
+	_c.Call.Return(safe, err)
+	return _c
+}
+
+func (_c *MockClientV2_GetSafe_Call) RunAndReturn(run func(s string, s1 string) (*conjurapi.Safe, error)) *MockClientV2_GetSafe_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1717,6 +1893,68 @@ func (_c *MockClientV2_RemoveGroupMember_Call) Return(bytes []byte, err error) *
 }
 
 func (_c *MockClientV2_RemoveGroupMember_Call) RunAndReturn(run func(s string, groupMember conjurapi.GroupMember) ([]byte, error)) *MockClientV2_RemoveGroupMember_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ReplaceSafe provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) ReplaceSafe(safe conjurapi.Safe) (*conjurapi.Safe, error) {
+	ret := _mock.Called(safe)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReplaceSafe")
+	}
+
+	var r0 *conjurapi.Safe
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(conjurapi.Safe) (*conjurapi.Safe, error)); ok {
+		return returnFunc(safe)
+	}
+	if returnFunc, ok := ret.Get(0).(func(conjurapi.Safe) *conjurapi.Safe); ok {
+		r0 = returnFunc(safe)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.Safe)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(conjurapi.Safe) error); ok {
+		r1 = returnFunc(safe)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_ReplaceSafe_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReplaceSafe'
+type MockClientV2_ReplaceSafe_Call struct {
+	*mock.Call
+}
+
+// ReplaceSafe is a helper method to define mock.On call
+//   - safe conjurapi.Safe
+func (_e *MockClientV2_Expecter) ReplaceSafe(safe any) *MockClientV2_ReplaceSafe_Call {
+	return &MockClientV2_ReplaceSafe_Call{Call: _e.mock.On("ReplaceSafe", safe)}
+}
+
+func (_c *MockClientV2_ReplaceSafe_Call) Run(run func(safe conjurapi.Safe)) *MockClientV2_ReplaceSafe_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 conjurapi.Safe
+		if args[0] != nil {
+			arg0 = args[0].(conjurapi.Safe)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_ReplaceSafe_Call) Return(safe1 *conjurapi.Safe, err error) *MockClientV2_ReplaceSafe_Call {
+	_c.Call.Return(safe1, err)
+	return _c
+}
+
+func (_c *MockClientV2_ReplaceSafe_Call) RunAndReturn(run func(safe conjurapi.Safe) (*conjurapi.Safe, error)) *MockClientV2_ReplaceSafe_Call {
 	_c.Call.Return(run)
 	return _c
 }

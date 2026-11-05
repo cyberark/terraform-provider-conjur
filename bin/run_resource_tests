@@ -98,6 +98,14 @@ function main() {
       echo ">> Running Secret CRUD test"
       test_resource_crud "tests/resources/secret" "secret" "name" "data/terraform/test/$TF_VAR_conjur_secret_name"
       test_results+=("Secret|$?")
+
+      # Safes live at data/<type>/<name>, outside the data/terraform branch the CI host owns, so like the Cloud issuer
+      # test this one runs as the tenant admin via an injected token.
+      echo ">> Running Safe CRUD test"
+      TERRAFORM_EXEC_ENV=(--env "CONJUR_AUTHN_TOKEN=$ISSUER_ADMIN_AUTHN_TOKEN")
+      test_resource_crud "tests/resources/safe" "safe" "id" "static/$TF_VAR_conjur_safe_name"
+      test_results+=("Safe|$?")
+      TERRAFORM_EXEC_ENV=()
     fi
 
     if [[ -n "$SWA_ONLY" ]]; then
@@ -318,6 +326,7 @@ function generate_random_values() {
   export TF_VAR_conjur_server_group_name="tf-sg-$rand_suffix"
   export TF_VAR_conjur_server_name="tf-srv-$rand_suffix"
   export TF_VAR_conjur_node_group_name="tf-ng-$rand_suffix"
+  export TF_VAR_conjur_safe_name="tf-safe-$rand_suffix"
 }
 
 function cleanup_terraform() {

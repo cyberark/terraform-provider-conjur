@@ -26,6 +26,7 @@ var allCapabilities = []Capability{
 	CapabilityWorkloadAuthnDescriptors,
 	CapabilityBatchSecrets,
 	CapabilitySWA,
+	CapabilitySafesV2,
 }
 
 // TestCapabilityEnumIsFullyEnumerated guards allCapabilities against a new
@@ -78,6 +79,7 @@ func TestCapabilitySupportMatchesSDK(t *testing.T) {
 		CapabilityIssuersV2:                "issuer_v2.go CertificateIssue/CertificateSign",
 		CapabilityBatchSecrets:             "secrets_batch_v2.go BatchRetrieveSecrets",
 		CapabilitySWA:                      "SWA is a SaaS-only service",
+		CapabilitySafesV2:                  "safe_v2.go CreateSafe/GetSafe/ReplaceSafe/DeleteSafe",
 	}
 
 	for c, sdkGate := range saasOnly {
@@ -119,6 +121,9 @@ func TestRequireCapability(t *testing.T) {
 		{"Batch secrets V2 on SaaS is allowed", conjurapi.EnvironmentSaaS, CapabilityBatchSecrets, false},
 		{"Batch secrets V2 on Self-Hosted is blocked", conjurapi.EnvironmentSH, CapabilityBatchSecrets, true},
 		{"Batch secrets V2 on OSS is blocked", conjurapi.EnvironmentOSS, CapabilityBatchSecrets, true},
+		{"Safes V2 on SaaS is allowed", conjurapi.EnvironmentSaaS, CapabilitySafesV2, false},
+		{"Safes V2 on Self-Hosted is blocked", conjurapi.EnvironmentSH, CapabilitySafesV2, true},
+		{"Safes V2 on OSS is blocked", conjurapi.EnvironmentOSS, CapabilitySafesV2, true},
 	}
 
 	for _, tt := range tests {
@@ -331,6 +336,7 @@ func gatedResources() []gatedResource {
 		resourceUnderTest("conjur_swa_server", CapabilitySWA, NewServerResource),
 		resourceUnderTest("conjur_swa_node_group", CapabilitySWA, NewNodeGroupResource),
 		resourceUnderTest("conjur_issuer", CapabilityIssuersV1, NewIssuerResource),
+		resourceUnderTest("conjur_safe", CapabilitySafesV2, NewSafeResource),
 
 		dataSourceUnderTest("conjur_secret", CapabilityCoreV2, NewSecretDataSource),
 		dataSourceUnderTest("conjur_secrets", CapabilityBatchSecrets, NewSecretsDataSource),

@@ -32,6 +32,7 @@ const (
 	CapabilityWorkloadAuthnDescriptors
 	CapabilityBatchSecrets
 	CapabilitySWA
+	CapabilitySafesV2
 
 	// capabilityCount must stay last: a new constant added above it fails the
 	// exhaustiveness tests until the support matrix and name map are updated too.
@@ -89,6 +90,10 @@ var capabilities = map[Capability]capabilityDef{
 	},
 	CapabilitySWA: {
 		name:         "Secure Workload Access (SWA)",
+		environments: []conjurapi.EnvironmentType{conjurapi.EnvironmentSaaS},
+	},
+	CapabilitySafesV2: {
+		name:         "Safes",
 		environments: []conjurapi.EnvironmentType{conjurapi.EnvironmentSaaS},
 	},
 }
