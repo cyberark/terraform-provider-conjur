@@ -21,8 +21,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
-// Managed safes cannot be deleted, so the live tests only ever create static safes.
-const testAccSafeType = "static"
+const testAccSafeType = "managed"
 
 // TestSafeResource_Schema in the unit tests pins the attribute flags; this checks the schema is a valid implementation.
 func TestSafeResource_SchemaImplementation(t *testing.T) {
@@ -159,9 +158,8 @@ func TestAccSafeResource_basic(t *testing.T) {
 			},
 			Check: tfresource.TestCheckResourceAttr("conjur_safe.test", "id", testAccSafeType+"/"+name+"-renamed"),
 		},
-		// Plan only, so no non-static safe (which might not be deletable) is ever created
 		tfresource.TestStep{
-			Config:             testAccSafeConfigType(name+"-renamed", "managed"),
+			Config:             testAccSafeConfigType(name+"-renamed", "dynamic"),
 			PlanOnly:           true,
 			ExpectNonEmptyPlan: true,
 			ConfigPlanChecks: tfresource.ConfigPlanChecks{
@@ -284,12 +282,12 @@ func testAccWaitForSafeReadable(safeType, name string) tfresource.TestCheckFunc 
 	}
 }
 
-// testAccSafeConfigBasic is a static safe with only the required attributes.
+// testAccSafeConfigBasic is a safe of testAccSafeType with only the required attributes.
 func testAccSafeConfigBasic(name string) string {
 	return testAccSafeConfigType(name, testAccSafeType)
 }
 
-// testAccSafeConfigType is a safe of the given type, used to plan with a managed, empty or invalid type.
+// testAccSafeConfigType is a safe of the given type, used to plan with a different, empty or invalid type.
 func testAccSafeConfigType(name, safeType string) string {
 	return fmt.Sprintf(`
 provider "conjur" {}
@@ -301,7 +299,7 @@ resource "conjur_safe" "test" {
 `, name, safeType)
 }
 
-// testAccSafeConfigFull is a static safe with every optional attribute.
+// testAccSafeConfigFull is a safe of testAccSafeType with every optional attribute.
 func testAccSafeConfigFull(name string) string {
 	return fmt.Sprintf(`
 provider "conjur" {}
@@ -349,7 +347,7 @@ resource "conjur_safe" "test" {
 `, name, testAccSafeType)
 }
 
-// testAccSafeConfigAnnotationKey is a static safe with a single annotation under the given key, used to plan with an empty or blank key.
+// testAccSafeConfigAnnotationKey is a safe of testAccSafeType with a single annotation under the given key, used to plan with an empty or blank key.
 func testAccSafeConfigAnnotationKey(name, key string) string {
 	return fmt.Sprintf(`
 provider "conjur" {}

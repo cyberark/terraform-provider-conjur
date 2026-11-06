@@ -72,7 +72,7 @@ func (r *SafeResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 				},
 			},
 			"type": schema.StringAttribute{
-				MarkdownDescription: "The safe's type, e.g. `static`. Valid types are validated by Secrets Manager. Must not contain `/`. Changing it causes the existing safe to be deleted, and a new one to be created.",
+				MarkdownDescription: "The safe's type, e.g. `managed`. Valid types are validated by Secrets Manager. Must not contain `/`. Changing it causes the existing safe to be deleted, and a new one to be created.",
 				Required:            true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
@@ -87,7 +87,7 @@ func (r *SafeResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 				Optional:            true,
 			},
 			"annotations": schema.MapAttribute{
-				MarkdownDescription: "Key-value annotations for the safe. Keys must not be empty or whitespace-only.",
+				MarkdownDescription: "Key-value annotations for the safe. Keys/values must not be empty or whitespace-only. Values cannot be null.",
 				Optional:            true,
 				Computed:            true,
 				ElementType:         types.StringType,
@@ -238,7 +238,7 @@ func (r *SafeResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 func (r *SafeResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	safeType, name, err := parseSafeID(req.ID)
 	if err != nil {
-		resp.Diagnostics.AddError("Invalid import ID", fmt.Sprintf("The safe import ID %q is invalid: %s.", sanitizeServerText(req.ID), err))
+		resp.Diagnostics.AddError("Invalid import ID", fmt.Sprintf("The safe import ID %q is invalid: %s.", req.ID, err))
 		return
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), formatSafeID(safeType, name))...)
@@ -255,9 +255,7 @@ func validateSafeFields(data *SafeResourceModel, diags *diag.Diagnostics) {
 	if !data.Type.IsNull() && !data.Type.IsUnknown() && strings.Contains(data.Type.ValueString(), "/") {
 		diags.AddAttributeError(path.Root("type"), "Invalid safe type", fmt.Sprintf("The safe type %q must not contain '/'.", data.Type.ValueString()))
 	}
-	for key := range data.Annotations.Elements() {
-		ValidateNonBlank(types.StringValue(key), diags, "Safe annotation key")
-	}
+	ValidateMapElementsNonBlank(data.Annotations, diags, "Safe annotations")
 }
 
 // planForApply checks that the client is configured, reads the plan, re-runs the validation that ValidateConfig skips for
@@ -312,12 +310,4 @@ func parseSafeResponse(ctx context.Context, safe *conjurapi.Safe, data *SafeReso
 		data.Replicated = types.BoolValue(*safe.Replicated)
 	}
 	return nil
-}
-
-// emptyStringAsNull maps "" to a null string.
-func emptyStringAsNull(s string) types.String {
-	if s == "" {
-		return types.StringNull()
-	}
-	return types.StringValue(s)
 }

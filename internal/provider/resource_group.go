@@ -227,7 +227,7 @@ func (r *GroupResource) ValidateConfig(ctx context.Context, req resource.Validat
 // plan may contain (e.g. an annotation set from another resource's attribute).
 func (r *GroupResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	// Do not replace on resource creation or destroy.
-	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+	if !isUpdatePlan(req) {
 		return
 	}
 

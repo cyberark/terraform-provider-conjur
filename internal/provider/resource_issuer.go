@@ -158,7 +158,7 @@ func (r *IssuerResource) ValidateConfig(ctx context.Context, req resource.Valida
 }
 
 func (r *IssuerResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+	if !isUpdatePlan(req) {
 		return
 	}
 	var plan IssuerResourceModel
