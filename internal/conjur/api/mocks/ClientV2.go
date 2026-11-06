@@ -566,6 +566,74 @@ func (_c *MockClientV2_CreateBranch_Call) RunAndReturn(run func(branch conjurapi
 	return _c
 }
 
+// CreateDynamicSecret provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) CreateDynamicSecret(s string, dynamicSecretCreate conjurapi.DynamicSecretCreate) (*conjurapi.DynamicSecret, error) {
+	ret := _mock.Called(s, dynamicSecretCreate)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateDynamicSecret")
+	}
+
+	var r0 *conjurapi.DynamicSecret
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.DynamicSecretCreate) (*conjurapi.DynamicSecret, error)); ok {
+		return returnFunc(s, dynamicSecretCreate)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.DynamicSecretCreate) *conjurapi.DynamicSecret); ok {
+		r0 = returnFunc(s, dynamicSecretCreate)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.DynamicSecret)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, conjurapi.DynamicSecretCreate) error); ok {
+		r1 = returnFunc(s, dynamicSecretCreate)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_CreateDynamicSecret_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateDynamicSecret'
+type MockClientV2_CreateDynamicSecret_Call struct {
+	*mock.Call
+}
+
+// CreateDynamicSecret is a helper method to define mock.On call
+//   - s string
+//   - dynamicSecretCreate conjurapi.DynamicSecretCreate
+func (_e *MockClientV2_Expecter) CreateDynamicSecret(s any, dynamicSecretCreate any) *MockClientV2_CreateDynamicSecret_Call {
+	return &MockClientV2_CreateDynamicSecret_Call{Call: _e.mock.On("CreateDynamicSecret", s, dynamicSecretCreate)}
+}
+
+func (_c *MockClientV2_CreateDynamicSecret_Call) Run(run func(s string, dynamicSecretCreate conjurapi.DynamicSecretCreate)) *MockClientV2_CreateDynamicSecret_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 conjurapi.DynamicSecretCreate
+		if args[1] != nil {
+			arg1 = args[1].(conjurapi.DynamicSecretCreate)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_CreateDynamicSecret_Call) Return(dynamicSecret *conjurapi.DynamicSecret, err error) *MockClientV2_CreateDynamicSecret_Call {
+	_c.Call.Return(dynamicSecret, err)
+	return _c
+}
+
+func (_c *MockClientV2_CreateDynamicSecret_Call) RunAndReturn(run func(s string, dynamicSecretCreate conjurapi.DynamicSecretCreate) (*conjurapi.DynamicSecret, error)) *MockClientV2_CreateDynamicSecret_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CreateGroup provides a mock function for the type MockClientV2
 func (_mock *MockClientV2) CreateGroup(group conjurapi.Group) (*conjurapi.Group, error) {
 	ret := _mock.Called(group)
@@ -684,6 +752,74 @@ func (_c *MockClientV2_CreateIssuer_Call) Return(issuer1 conjurapi.Issuer, err e
 }
 
 func (_c *MockClientV2_CreateIssuer_Call) RunAndReturn(run func(issuer conjurapi.Issuer) (conjurapi.Issuer, error)) *MockClientV2_CreateIssuer_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CreateManagedSecret provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) CreateManagedSecret(s string, managedSecretCreate conjurapi.ManagedSecretCreate) (*conjurapi.ManagedSecret, error) {
+	ret := _mock.Called(s, managedSecretCreate)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateManagedSecret")
+	}
+
+	var r0 *conjurapi.ManagedSecret
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.ManagedSecretCreate) (*conjurapi.ManagedSecret, error)); ok {
+		return returnFunc(s, managedSecretCreate)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.ManagedSecretCreate) *conjurapi.ManagedSecret); ok {
+		r0 = returnFunc(s, managedSecretCreate)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.ManagedSecret)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, conjurapi.ManagedSecretCreate) error); ok {
+		r1 = returnFunc(s, managedSecretCreate)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_CreateManagedSecret_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateManagedSecret'
+type MockClientV2_CreateManagedSecret_Call struct {
+	*mock.Call
+}
+
+// CreateManagedSecret is a helper method to define mock.On call
+//   - s string
+//   - managedSecretCreate conjurapi.ManagedSecretCreate
+func (_e *MockClientV2_Expecter) CreateManagedSecret(s any, managedSecretCreate any) *MockClientV2_CreateManagedSecret_Call {
+	return &MockClientV2_CreateManagedSecret_Call{Call: _e.mock.On("CreateManagedSecret", s, managedSecretCreate)}
+}
+
+func (_c *MockClientV2_CreateManagedSecret_Call) Run(run func(s string, managedSecretCreate conjurapi.ManagedSecretCreate)) *MockClientV2_CreateManagedSecret_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 conjurapi.ManagedSecretCreate
+		if args[1] != nil {
+			arg1 = args[1].(conjurapi.ManagedSecretCreate)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_CreateManagedSecret_Call) Return(managedSecret *conjurapi.ManagedSecret, err error) *MockClientV2_CreateManagedSecret_Call {
+	_c.Call.Return(managedSecret, err)
+	return _c
+}
+
+func (_c *MockClientV2_CreateManagedSecret_Call) RunAndReturn(run func(s string, managedSecretCreate conjurapi.ManagedSecretCreate) (*conjurapi.ManagedSecret, error)) *MockClientV2_CreateManagedSecret_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1204,6 +1340,69 @@ func (_c *MockClientV2_DeleteSafe_Call) RunAndReturn(run func(s string, s1 strin
 	return _c
 }
 
+// DeleteSecret provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) DeleteSecret(s string, s1 string, s2 string) error {
+	ret := _mock.Called(s, s1, s2)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteSecret")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string, string, string) error); ok {
+		r0 = returnFunc(s, s1, s2)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockClientV2_DeleteSecret_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteSecret'
+type MockClientV2_DeleteSecret_Call struct {
+	*mock.Call
+}
+
+// DeleteSecret is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+//   - s2 string
+func (_e *MockClientV2_Expecter) DeleteSecret(s any, s1 any, s2 any) *MockClientV2_DeleteSecret_Call {
+	return &MockClientV2_DeleteSecret_Call{Call: _e.mock.On("DeleteSecret", s, s1, s2)}
+}
+
+func (_c *MockClientV2_DeleteSecret_Call) Run(run func(s string, s1 string, s2 string)) *MockClientV2_DeleteSecret_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_DeleteSecret_Call) Return(err error) *MockClientV2_DeleteSecret_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockClientV2_DeleteSecret_Call) RunAndReturn(run func(s string, s1 string, s2 string) error) *MockClientV2_DeleteSecret_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DeleteWorkload provides a mock function for the type MockClientV2
 func (_mock *MockClientV2) DeleteWorkload(s string) ([]byte, error) {
 	ret := _mock.Called(s)
@@ -1441,6 +1640,284 @@ func (_c *MockClientV2_GetConfig_Call) RunAndReturn(run func() conjurapi.Config)
 	return _c
 }
 
+// GetDynamicSecretMetadata provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) GetDynamicSecretMetadata(s string, s1 string) (*conjurapi.DynamicSecret, error) {
+	ret := _mock.Called(s, s1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetDynamicSecretMetadata")
+	}
+
+	var r0 *conjurapi.DynamicSecret
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string) (*conjurapi.DynamicSecret, error)); ok {
+		return returnFunc(s, s1)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string) *conjurapi.DynamicSecret); ok {
+		r0 = returnFunc(s, s1)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.DynamicSecret)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string) error); ok {
+		r1 = returnFunc(s, s1)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_GetDynamicSecretMetadata_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetDynamicSecretMetadata'
+type MockClientV2_GetDynamicSecretMetadata_Call struct {
+	*mock.Call
+}
+
+// GetDynamicSecretMetadata is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+func (_e *MockClientV2_Expecter) GetDynamicSecretMetadata(s any, s1 any) *MockClientV2_GetDynamicSecretMetadata_Call {
+	return &MockClientV2_GetDynamicSecretMetadata_Call{Call: _e.mock.On("GetDynamicSecretMetadata", s, s1)}
+}
+
+func (_c *MockClientV2_GetDynamicSecretMetadata_Call) Run(run func(s string, s1 string)) *MockClientV2_GetDynamicSecretMetadata_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_GetDynamicSecretMetadata_Call) Return(dynamicSecret *conjurapi.DynamicSecret, err error) *MockClientV2_GetDynamicSecretMetadata_Call {
+	_c.Call.Return(dynamicSecret, err)
+	return _c
+}
+
+func (_c *MockClientV2_GetDynamicSecretMetadata_Call) RunAndReturn(run func(s string, s1 string) (*conjurapi.DynamicSecret, error)) *MockClientV2_GetDynamicSecretMetadata_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetDynamicSecretValue provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) GetDynamicSecretValue(s string, s1 string) (*conjurapi.DynamicSecretValue, error) {
+	ret := _mock.Called(s, s1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetDynamicSecretValue")
+	}
+
+	var r0 *conjurapi.DynamicSecretValue
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string) (*conjurapi.DynamicSecretValue, error)); ok {
+		return returnFunc(s, s1)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string) *conjurapi.DynamicSecretValue); ok {
+		r0 = returnFunc(s, s1)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.DynamicSecretValue)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string) error); ok {
+		r1 = returnFunc(s, s1)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_GetDynamicSecretValue_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetDynamicSecretValue'
+type MockClientV2_GetDynamicSecretValue_Call struct {
+	*mock.Call
+}
+
+// GetDynamicSecretValue is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+func (_e *MockClientV2_Expecter) GetDynamicSecretValue(s any, s1 any) *MockClientV2_GetDynamicSecretValue_Call {
+	return &MockClientV2_GetDynamicSecretValue_Call{Call: _e.mock.On("GetDynamicSecretValue", s, s1)}
+}
+
+func (_c *MockClientV2_GetDynamicSecretValue_Call) Run(run func(s string, s1 string)) *MockClientV2_GetDynamicSecretValue_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_GetDynamicSecretValue_Call) Return(dynamicSecretValue *conjurapi.DynamicSecretValue, err error) *MockClientV2_GetDynamicSecretValue_Call {
+	_c.Call.Return(dynamicSecretValue, err)
+	return _c
+}
+
+func (_c *MockClientV2_GetDynamicSecretValue_Call) RunAndReturn(run func(s string, s1 string) (*conjurapi.DynamicSecretValue, error)) *MockClientV2_GetDynamicSecretValue_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetManagedSecretMetadata provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) GetManagedSecretMetadata(s string, s1 string) (*conjurapi.ManagedSecret, error) {
+	ret := _mock.Called(s, s1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetManagedSecretMetadata")
+	}
+
+	var r0 *conjurapi.ManagedSecret
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string) (*conjurapi.ManagedSecret, error)); ok {
+		return returnFunc(s, s1)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string) *conjurapi.ManagedSecret); ok {
+		r0 = returnFunc(s, s1)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.ManagedSecret)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string) error); ok {
+		r1 = returnFunc(s, s1)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_GetManagedSecretMetadata_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetManagedSecretMetadata'
+type MockClientV2_GetManagedSecretMetadata_Call struct {
+	*mock.Call
+}
+
+// GetManagedSecretMetadata is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+func (_e *MockClientV2_Expecter) GetManagedSecretMetadata(s any, s1 any) *MockClientV2_GetManagedSecretMetadata_Call {
+	return &MockClientV2_GetManagedSecretMetadata_Call{Call: _e.mock.On("GetManagedSecretMetadata", s, s1)}
+}
+
+func (_c *MockClientV2_GetManagedSecretMetadata_Call) Run(run func(s string, s1 string)) *MockClientV2_GetManagedSecretMetadata_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_GetManagedSecretMetadata_Call) Return(managedSecret *conjurapi.ManagedSecret, err error) *MockClientV2_GetManagedSecretMetadata_Call {
+	_c.Call.Return(managedSecret, err)
+	return _c
+}
+
+func (_c *MockClientV2_GetManagedSecretMetadata_Call) RunAndReturn(run func(s string, s1 string) (*conjurapi.ManagedSecret, error)) *MockClientV2_GetManagedSecretMetadata_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetManagedSecretValue provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) GetManagedSecretValue(s string, s1 string, n int) (*conjurapi.ManagedSecretValue, error) {
+	ret := _mock.Called(s, s1, n)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetManagedSecretValue")
+	}
+
+	var r0 *conjurapi.ManagedSecretValue
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string, int) (*conjurapi.ManagedSecretValue, error)); ok {
+		return returnFunc(s, s1, n)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string, int) *conjurapi.ManagedSecretValue); ok {
+		r0 = returnFunc(s, s1, n)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.ManagedSecretValue)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string, int) error); ok {
+		r1 = returnFunc(s, s1, n)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_GetManagedSecretValue_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetManagedSecretValue'
+type MockClientV2_GetManagedSecretValue_Call struct {
+	*mock.Call
+}
+
+// GetManagedSecretValue is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+//   - n int
+func (_e *MockClientV2_Expecter) GetManagedSecretValue(s any, s1 any, n any) *MockClientV2_GetManagedSecretValue_Call {
+	return &MockClientV2_GetManagedSecretValue_Call{Call: _e.mock.On("GetManagedSecretValue", s, s1, n)}
+}
+
+func (_c *MockClientV2_GetManagedSecretValue_Call) Run(run func(s string, s1 string, n int)) *MockClientV2_GetManagedSecretValue_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_GetManagedSecretValue_Call) Return(managedSecretValue *conjurapi.ManagedSecretValue, err error) *MockClientV2_GetManagedSecretValue_Call {
+	_c.Call.Return(managedSecretValue, err)
+	return _c
+}
+
+func (_c *MockClientV2_GetManagedSecretValue_Call) RunAndReturn(run func(s string, s1 string, n int) (*conjurapi.ManagedSecretValue, error)) *MockClientV2_GetManagedSecretValue_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetSafe provides a mock function for the type MockClientV2
 func (_mock *MockClientV2) GetSafe(s string, s1 string) (*conjurapi.Safe, error) {
 	ret := _mock.Called(s, s1)
@@ -1631,6 +2108,142 @@ func (_c *MockClientV2_Issuer_Call) RunAndReturn(run func(s string) (conjurapi.I
 	return _c
 }
 
+// ListDynamicSecrets provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) ListDynamicSecrets(s string, listSafeSecretParams conjurapi.ListSafeSecretParams) (*conjurapi.DynamicSecretList, error) {
+	ret := _mock.Called(s, listSafeSecretParams)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListDynamicSecrets")
+	}
+
+	var r0 *conjurapi.DynamicSecretList
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.ListSafeSecretParams) (*conjurapi.DynamicSecretList, error)); ok {
+		return returnFunc(s, listSafeSecretParams)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.ListSafeSecretParams) *conjurapi.DynamicSecretList); ok {
+		r0 = returnFunc(s, listSafeSecretParams)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.DynamicSecretList)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, conjurapi.ListSafeSecretParams) error); ok {
+		r1 = returnFunc(s, listSafeSecretParams)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_ListDynamicSecrets_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListDynamicSecrets'
+type MockClientV2_ListDynamicSecrets_Call struct {
+	*mock.Call
+}
+
+// ListDynamicSecrets is a helper method to define mock.On call
+//   - s string
+//   - listSafeSecretParams conjurapi.ListSafeSecretParams
+func (_e *MockClientV2_Expecter) ListDynamicSecrets(s any, listSafeSecretParams any) *MockClientV2_ListDynamicSecrets_Call {
+	return &MockClientV2_ListDynamicSecrets_Call{Call: _e.mock.On("ListDynamicSecrets", s, listSafeSecretParams)}
+}
+
+func (_c *MockClientV2_ListDynamicSecrets_Call) Run(run func(s string, listSafeSecretParams conjurapi.ListSafeSecretParams)) *MockClientV2_ListDynamicSecrets_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 conjurapi.ListSafeSecretParams
+		if args[1] != nil {
+			arg1 = args[1].(conjurapi.ListSafeSecretParams)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_ListDynamicSecrets_Call) Return(dynamicSecretList *conjurapi.DynamicSecretList, err error) *MockClientV2_ListDynamicSecrets_Call {
+	_c.Call.Return(dynamicSecretList, err)
+	return _c
+}
+
+func (_c *MockClientV2_ListDynamicSecrets_Call) RunAndReturn(run func(s string, listSafeSecretParams conjurapi.ListSafeSecretParams) (*conjurapi.DynamicSecretList, error)) *MockClientV2_ListDynamicSecrets_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListManagedSecrets provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) ListManagedSecrets(s string, listSafeSecretParams conjurapi.ListSafeSecretParams) (*conjurapi.ManagedSecretList, error) {
+	ret := _mock.Called(s, listSafeSecretParams)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListManagedSecrets")
+	}
+
+	var r0 *conjurapi.ManagedSecretList
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.ListSafeSecretParams) (*conjurapi.ManagedSecretList, error)); ok {
+		return returnFunc(s, listSafeSecretParams)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.ListSafeSecretParams) *conjurapi.ManagedSecretList); ok {
+		r0 = returnFunc(s, listSafeSecretParams)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.ManagedSecretList)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, conjurapi.ListSafeSecretParams) error); ok {
+		r1 = returnFunc(s, listSafeSecretParams)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_ListManagedSecrets_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListManagedSecrets'
+type MockClientV2_ListManagedSecrets_Call struct {
+	*mock.Call
+}
+
+// ListManagedSecrets is a helper method to define mock.On call
+//   - s string
+//   - listSafeSecretParams conjurapi.ListSafeSecretParams
+func (_e *MockClientV2_Expecter) ListManagedSecrets(s any, listSafeSecretParams any) *MockClientV2_ListManagedSecrets_Call {
+	return &MockClientV2_ListManagedSecrets_Call{Call: _e.mock.On("ListManagedSecrets", s, listSafeSecretParams)}
+}
+
+func (_c *MockClientV2_ListManagedSecrets_Call) Run(run func(s string, listSafeSecretParams conjurapi.ListSafeSecretParams)) *MockClientV2_ListManagedSecrets_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 conjurapi.ListSafeSecretParams
+		if args[1] != nil {
+			arg1 = args[1].(conjurapi.ListSafeSecretParams)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_ListManagedSecrets_Call) Return(managedSecretList *conjurapi.ManagedSecretList, err error) *MockClientV2_ListManagedSecrets_Call {
+	_c.Call.Return(managedSecretList, err)
+	return _c
+}
+
+func (_c *MockClientV2_ListManagedSecrets_Call) RunAndReturn(run func(s string, listSafeSecretParams conjurapi.ListSafeSecretParams) (*conjurapi.ManagedSecretList, error)) *MockClientV2_ListManagedSecrets_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // LoadPolicy provides a mock function for the type MockClientV2
 func (_mock *MockClientV2) LoadPolicy(policyMode conjurapi.PolicyMode, s string, reader io.Reader) (*conjurapi.PolicyResponse, error) {
 	ret := _mock.Called(policyMode, s, reader)
@@ -1701,6 +2314,154 @@ func (_c *MockClientV2_LoadPolicy_Call) Return(policyResponse *conjurapi.PolicyR
 }
 
 func (_c *MockClientV2_LoadPolicy_Call) RunAndReturn(run func(policyMode conjurapi.PolicyMode, s string, reader io.Reader) (*conjurapi.PolicyResponse, error)) *MockClientV2_LoadPolicy_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PatchDynamicSecret provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) PatchDynamicSecret(s string, s1 string, dynamicSecretUpdate conjurapi.DynamicSecretUpdate) (*conjurapi.DynamicSecret, error) {
+	ret := _mock.Called(s, s1, dynamicSecretUpdate)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PatchDynamicSecret")
+	}
+
+	var r0 *conjurapi.DynamicSecret
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string, conjurapi.DynamicSecretUpdate) (*conjurapi.DynamicSecret, error)); ok {
+		return returnFunc(s, s1, dynamicSecretUpdate)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string, conjurapi.DynamicSecretUpdate) *conjurapi.DynamicSecret); ok {
+		r0 = returnFunc(s, s1, dynamicSecretUpdate)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.DynamicSecret)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string, conjurapi.DynamicSecretUpdate) error); ok {
+		r1 = returnFunc(s, s1, dynamicSecretUpdate)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_PatchDynamicSecret_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PatchDynamicSecret'
+type MockClientV2_PatchDynamicSecret_Call struct {
+	*mock.Call
+}
+
+// PatchDynamicSecret is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+//   - dynamicSecretUpdate conjurapi.DynamicSecretUpdate
+func (_e *MockClientV2_Expecter) PatchDynamicSecret(s any, s1 any, dynamicSecretUpdate any) *MockClientV2_PatchDynamicSecret_Call {
+	return &MockClientV2_PatchDynamicSecret_Call{Call: _e.mock.On("PatchDynamicSecret", s, s1, dynamicSecretUpdate)}
+}
+
+func (_c *MockClientV2_PatchDynamicSecret_Call) Run(run func(s string, s1 string, dynamicSecretUpdate conjurapi.DynamicSecretUpdate)) *MockClientV2_PatchDynamicSecret_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 conjurapi.DynamicSecretUpdate
+		if args[2] != nil {
+			arg2 = args[2].(conjurapi.DynamicSecretUpdate)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_PatchDynamicSecret_Call) Return(dynamicSecret *conjurapi.DynamicSecret, err error) *MockClientV2_PatchDynamicSecret_Call {
+	_c.Call.Return(dynamicSecret, err)
+	return _c
+}
+
+func (_c *MockClientV2_PatchDynamicSecret_Call) RunAndReturn(run func(s string, s1 string, dynamicSecretUpdate conjurapi.DynamicSecretUpdate) (*conjurapi.DynamicSecret, error)) *MockClientV2_PatchDynamicSecret_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PatchManagedSecret provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) PatchManagedSecret(s string, s1 string, managedSecretUpdate conjurapi.ManagedSecretUpdate) (*conjurapi.ManagedSecret, error) {
+	ret := _mock.Called(s, s1, managedSecretUpdate)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PatchManagedSecret")
+	}
+
+	var r0 *conjurapi.ManagedSecret
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string, conjurapi.ManagedSecretUpdate) (*conjurapi.ManagedSecret, error)); ok {
+		return returnFunc(s, s1, managedSecretUpdate)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string, conjurapi.ManagedSecretUpdate) *conjurapi.ManagedSecret); ok {
+		r0 = returnFunc(s, s1, managedSecretUpdate)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.ManagedSecret)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string, conjurapi.ManagedSecretUpdate) error); ok {
+		r1 = returnFunc(s, s1, managedSecretUpdate)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_PatchManagedSecret_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PatchManagedSecret'
+type MockClientV2_PatchManagedSecret_Call struct {
+	*mock.Call
+}
+
+// PatchManagedSecret is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+//   - managedSecretUpdate conjurapi.ManagedSecretUpdate
+func (_e *MockClientV2_Expecter) PatchManagedSecret(s any, s1 any, managedSecretUpdate any) *MockClientV2_PatchManagedSecret_Call {
+	return &MockClientV2_PatchManagedSecret_Call{Call: _e.mock.On("PatchManagedSecret", s, s1, managedSecretUpdate)}
+}
+
+func (_c *MockClientV2_PatchManagedSecret_Call) Run(run func(s string, s1 string, managedSecretUpdate conjurapi.ManagedSecretUpdate)) *MockClientV2_PatchManagedSecret_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 conjurapi.ManagedSecretUpdate
+		if args[2] != nil {
+			arg2 = args[2].(conjurapi.ManagedSecretUpdate)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_PatchManagedSecret_Call) Return(managedSecret *conjurapi.ManagedSecret, err error) *MockClientV2_PatchManagedSecret_Call {
+	_c.Call.Return(managedSecret, err)
+	return _c
+}
+
+func (_c *MockClientV2_PatchManagedSecret_Call) RunAndReturn(run func(s string, s1 string, managedSecretUpdate conjurapi.ManagedSecretUpdate) (*conjurapi.ManagedSecret, error)) *MockClientV2_PatchManagedSecret_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1893,6 +2654,154 @@ func (_c *MockClientV2_RemoveGroupMember_Call) Return(bytes []byte, err error) *
 }
 
 func (_c *MockClientV2_RemoveGroupMember_Call) RunAndReturn(run func(s string, groupMember conjurapi.GroupMember) ([]byte, error)) *MockClientV2_RemoveGroupMember_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ReplaceDynamicSecret provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) ReplaceDynamicSecret(s string, s1 string, dynamicSecretUpdate conjurapi.DynamicSecretUpdate) (*conjurapi.DynamicSecret, error) {
+	ret := _mock.Called(s, s1, dynamicSecretUpdate)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReplaceDynamicSecret")
+	}
+
+	var r0 *conjurapi.DynamicSecret
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string, conjurapi.DynamicSecretUpdate) (*conjurapi.DynamicSecret, error)); ok {
+		return returnFunc(s, s1, dynamicSecretUpdate)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string, conjurapi.DynamicSecretUpdate) *conjurapi.DynamicSecret); ok {
+		r0 = returnFunc(s, s1, dynamicSecretUpdate)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.DynamicSecret)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string, conjurapi.DynamicSecretUpdate) error); ok {
+		r1 = returnFunc(s, s1, dynamicSecretUpdate)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_ReplaceDynamicSecret_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReplaceDynamicSecret'
+type MockClientV2_ReplaceDynamicSecret_Call struct {
+	*mock.Call
+}
+
+// ReplaceDynamicSecret is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+//   - dynamicSecretUpdate conjurapi.DynamicSecretUpdate
+func (_e *MockClientV2_Expecter) ReplaceDynamicSecret(s any, s1 any, dynamicSecretUpdate any) *MockClientV2_ReplaceDynamicSecret_Call {
+	return &MockClientV2_ReplaceDynamicSecret_Call{Call: _e.mock.On("ReplaceDynamicSecret", s, s1, dynamicSecretUpdate)}
+}
+
+func (_c *MockClientV2_ReplaceDynamicSecret_Call) Run(run func(s string, s1 string, dynamicSecretUpdate conjurapi.DynamicSecretUpdate)) *MockClientV2_ReplaceDynamicSecret_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 conjurapi.DynamicSecretUpdate
+		if args[2] != nil {
+			arg2 = args[2].(conjurapi.DynamicSecretUpdate)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_ReplaceDynamicSecret_Call) Return(dynamicSecret *conjurapi.DynamicSecret, err error) *MockClientV2_ReplaceDynamicSecret_Call {
+	_c.Call.Return(dynamicSecret, err)
+	return _c
+}
+
+func (_c *MockClientV2_ReplaceDynamicSecret_Call) RunAndReturn(run func(s string, s1 string, dynamicSecretUpdate conjurapi.DynamicSecretUpdate) (*conjurapi.DynamicSecret, error)) *MockClientV2_ReplaceDynamicSecret_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ReplaceManagedSecret provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) ReplaceManagedSecret(s string, s1 string, managedSecretUpdate conjurapi.ManagedSecretUpdate) (*conjurapi.ManagedSecret, error) {
+	ret := _mock.Called(s, s1, managedSecretUpdate)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReplaceManagedSecret")
+	}
+
+	var r0 *conjurapi.ManagedSecret
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string, conjurapi.ManagedSecretUpdate) (*conjurapi.ManagedSecret, error)); ok {
+		return returnFunc(s, s1, managedSecretUpdate)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string, conjurapi.ManagedSecretUpdate) *conjurapi.ManagedSecret); ok {
+		r0 = returnFunc(s, s1, managedSecretUpdate)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.ManagedSecret)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string, conjurapi.ManagedSecretUpdate) error); ok {
+		r1 = returnFunc(s, s1, managedSecretUpdate)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_ReplaceManagedSecret_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReplaceManagedSecret'
+type MockClientV2_ReplaceManagedSecret_Call struct {
+	*mock.Call
+}
+
+// ReplaceManagedSecret is a helper method to define mock.On call
+//   - s string
+//   - s1 string
+//   - managedSecretUpdate conjurapi.ManagedSecretUpdate
+func (_e *MockClientV2_Expecter) ReplaceManagedSecret(s any, s1 any, managedSecretUpdate any) *MockClientV2_ReplaceManagedSecret_Call {
+	return &MockClientV2_ReplaceManagedSecret_Call{Call: _e.mock.On("ReplaceManagedSecret", s, s1, managedSecretUpdate)}
+}
+
+func (_c *MockClientV2_ReplaceManagedSecret_Call) Run(run func(s string, s1 string, managedSecretUpdate conjurapi.ManagedSecretUpdate)) *MockClientV2_ReplaceManagedSecret_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 conjurapi.ManagedSecretUpdate
+		if args[2] != nil {
+			arg2 = args[2].(conjurapi.ManagedSecretUpdate)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_ReplaceManagedSecret_Call) Return(managedSecret *conjurapi.ManagedSecret, err error) *MockClientV2_ReplaceManagedSecret_Call {
+	_c.Call.Return(managedSecret, err)
+	return _c
+}
+
+func (_c *MockClientV2_ReplaceManagedSecret_Call) RunAndReturn(run func(s string, s1 string, managedSecretUpdate conjurapi.ManagedSecretUpdate) (*conjurapi.ManagedSecret, error)) *MockClientV2_ReplaceManagedSecret_Call {
 	_c.Call.Return(run)
 	return _c
 }
