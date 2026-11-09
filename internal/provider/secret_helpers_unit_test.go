@@ -9,6 +9,7 @@ import (
 
 	"github.com/cyberark/conjur-api-go/conjurapi/response"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/stretchr/testify/assert"
@@ -111,6 +112,35 @@ func TestAddSecretUpdateError(t *testing.T) {
 			assert.Equal(t, tt.summary, diags[0].Summary())
 			assert.Contains(t, diags[0].Detail(), tt.detailContains)
 			assert.False(t, hasControlChars(diags[0].Detail()))
+		})
+	}
+}
+
+func TestHandleSecretReadError(t *testing.T) {
+	tests := []struct {
+		name         string
+		err          error
+		expectError  bool
+		expectRemove bool
+		contains     string
+	}{
+		{name: "not found removes the resource", err: &response.ConjurError{Code: http.StatusNotFound, Message: "gone"}, expectRemove: true, contains: "was not found in Conjur and will be removed from the state"},
+		{name: "other error", err: &response.ConjurError{Code: http.StatusInternalServerError, Message: "boom"}, expectError: true, contains: "Unable to read dynamic secret, got error: status 500: boom"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := managedSecretTestModel()
+			resp := &resource.ReadResponse{State: newStateWithSchema(getManagedSecretTestSchema())}
+			require.False(t, resp.State.Set(context.Background(), &data).HasError())
+			handleSecretReadError(context.Background(), resp, "dynamic secret", "my-safe/my-secret", tt.err)
+			assert.Len(t, resp.Diagnostics, 1)
+			assert.Equal(t, tt.expectError, resp.Diagnostics.HasError())
+			if tt.expectError {
+				assertDiagContains(t, resp.Diagnostics, tt.contains)
+			} else {
+				assertWarningContains(t, resp.Diagnostics, tt.contains)
+			}
+			assert.Equal(t, tt.expectRemove, resp.State.Raw.IsNull())
 		})
 	}
 }
