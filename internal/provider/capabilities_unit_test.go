@@ -337,6 +337,7 @@ func gatedResources() []gatedResource {
 		resourceUnderTest("conjur_swa_node_group", CapabilitySWA, NewNodeGroupResource),
 		resourceUnderTest("conjur_issuer", CapabilityIssuersV1, NewIssuerResource),
 		resourceUnderTest("conjur_safe", CapabilitySafesV2, NewSafeResource),
+		resourceUnderTest("conjur_managed_secret", CapabilitySafesV2, NewManagedSecretResource),
 
 		dataSourceUnderTest("conjur_secret", CapabilityCoreV2, NewSecretDataSource),
 		dataSourceUnderTest("conjur_secrets", CapabilityBatchSecrets, NewSecretsDataSource),

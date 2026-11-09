@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ## [Unreleased]
 ### Added
 - Support for managing V2 safes via the `conjur_safe` resource (SaaS only).
+- Support for managing secrets in managed safes via the `conjur_managed_secret` resource (SaaS only).
 - `conjur_policy_branch`, `conjur_membership` and the `conjur_swa_*` resources now warn when a refresh removes a resource from the state because it no longer exists in Secrets Manager.
 - The `conjur_swa_*` resources now warn when a destroy finds the resource already deleted.
 

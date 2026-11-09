@@ -580,6 +580,7 @@ func (p *providerImpl) Resources(_ context.Context) []func() resource.Resource {
 		NewNodeGroupResource,
 		NewIssuerResource,
 		NewSafeResource,
+		NewManagedSecretResource,
 	}
 }
 
