@@ -102,6 +102,44 @@ func TestFormatAndParseSafeID(t *testing.T) {
 	}
 }
 
+func TestFormatSecretID(t *testing.T) {
+	assert.Equal(t, "my-safe/my-secret", formatSecretID("my-safe", "my-secret"))
+	assert.Equal(t, "team/my-safe/my-secret", formatSecretID("team/my-safe", "my-secret"))
+}
+
+func TestParseSecretID(t *testing.T) {
+	tests := []struct {
+		name         string
+		id           string
+		expectedSafe string
+		expectedName string
+		expectErr    bool
+	}{
+		{name: "simple", id: "my-safe/my-secret", expectedSafe: "my-safe", expectedName: "my-secret"},
+		{name: "safe name with slashes", id: "team/my-safe/my-secret", expectedSafe: "team/my-safe", expectedName: "my-secret"},
+		{name: "empty", id: "", expectErr: true},
+		{name: "no separator", id: "my-secret", expectErr: true},
+		{name: "only separator", id: "/", expectErr: true},
+		{name: "empty safe name", id: "/my-secret", expectErr: true},
+		{name: "empty secret name", id: "my-safe/", expectErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			safeName, name, err := parseSecretID(tt.id)
+			if tt.expectErr {
+				require.Error(t, err)
+				assert.Empty(t, safeName)
+				assert.Empty(t, name)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedSafe, safeName)
+			assert.Equal(t, tt.expectedName, name)
+			assert.Equal(t, tt.id, formatSecretID(safeName, name))
+		})
+	}
+}
+
 func TestJoinPath(t *testing.T) {
 	tests := []struct {
 		name     string

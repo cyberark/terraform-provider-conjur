@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	apimocks "github.com/cyberark/terraform-provider-conjur/internal/conjur/api/mocks"
@@ -122,6 +123,38 @@ func newStateWithSchema(s schema.Schema) tfsdk.State {
 		Raw:    tftypes.NewValue(tftypes.Object{}, nil),
 		Schema: s,
 	}
+}
+
+// testAnnotations builds an annotations map from key/value pairs; testAnnotations() is the empty known map.
+func testAnnotations(kv ...string) types.Map {
+	elems := map[string]attr.Value{}
+	for i := 0; i+1 < len(kv); i += 2 {
+		elems[kv[i]] = types.StringValue(kv[i+1])
+	}
+	return types.MapValueMust(types.StringType, elems)
+}
+
+// hasControlChars reports whether text contains control or bidi control characters.
+func hasControlChars(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) })
+}
+
+// runResourceRead runs r.Read with data as the state, and returns the response, whose state starts as a copy of it.
+func runResourceRead(r resource.Resource, s schema.Schema, data any) *resource.ReadResponse {
+	req := resource.ReadRequest{State: newStateWithSchema(s)}
+	req.State.Set(context.Background(), data)
+	resp := &resource.ReadResponse{State: tfsdk.State{Raw: req.State.Raw.Copy(), Schema: s}}
+	r.Read(context.Background(), req, resp)
+	return resp
+}
+
+// runResourceDelete runs r.Delete with data as the state, and returns the response, whose state starts as a copy of it.
+func runResourceDelete(r resource.Resource, s schema.Schema, data any) *resource.DeleteResponse {
+	req := resource.DeleteRequest{State: newStateWithSchema(s)}
+	req.State.Set(context.Background(), data)
+	resp := &resource.DeleteResponse{State: tfsdk.State{Raw: req.State.Raw.Copy(), Schema: s}}
+	r.Delete(context.Background(), req, resp)
+	return resp
 }
 
 // swaTestProvider implements provider.Provider with a mock SWA client injected,
