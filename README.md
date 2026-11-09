@@ -1443,6 +1443,7 @@ This provider can manage the following Secrets Manager resource types:
 * `conjur_policy_branch` - Manage the lifecycle of a policy branch ([example usage](docs/resources/policy_branch.md))
 * `conjur_group` - Manage the lifecycle of a group ([example usage](docs/resources/group.md))
 * `conjur_host` - Manage the lifecycle of a host/workload ([example usage](docs/resources/host.md))
+* `conjur_managed_secret` - Manage the lifecycle of a secret in a managed safe (Secrets Manager SaaS only) ([example usage](docs/resources/managed_secret.md))
 * `conjur_membership` - Manage role memberships ([example usage](docs/resources/membership.md))
 * `conjur_permission` - Manage permissions for a role on a resource ([example usage](docs/resources/permission.md))
 * `conjur_safe` - Manage the lifecycle of a safe (Secrets Manager SaaS only) ([example usage](docs/resources/safe.md))
