@@ -36,6 +36,21 @@ func parseSafeID(id string) (string, string, error) {
 	return safeType, name, nil
 }
 
+// formatSecretID builds the resource id and import id of a secret that lives in a safe, "<safe_name>/<name>".
+func formatSecretID(safeName, name string) string {
+	return safeName + "/" + name
+}
+
+// parseSecretID splits the import id of a secret that lives in a safe on the last '/'. A secret name never contains '/'; the safe name may.
+// Only the shape is checked here; the server validates everything else.
+func parseSecretID(id string) (string, string, error) {
+	i := strings.LastIndex(id, "/")
+	if i <= 0 || i == len(id)-1 {
+		return "", "", fmt.Errorf(`expected "<safe_name>/<name>", e.g. "my-safe/my-secret"`)
+	}
+	return id[:i], id[i+1:], nil
+}
+
 // joinPath returns "<parent>/<leaf>" with surrounding slashes trimmed from both parts, or just leaf when parent is empty.
 func joinPath(parent, leaf string) string {
 	parent = strings.Trim(parent, "/")
