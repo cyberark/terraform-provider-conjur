@@ -44,6 +44,14 @@ func listAsStrings(ctx context.Context, l types.List, diagnostics *diag.Diagnost
 	return result
 }
 
+// emptyStringAsNull maps "" to a null string.
+func emptyStringAsNull(s string) types.String {
+	if s == "" {
+		return types.StringNull()
+	}
+	return types.StringValue(s)
+}
+
 // optionalStringValue normalizes nullable API string fields for Terraform state.
 func optionalStringValue(s *string) types.String {
 	if s == nil || *s == "" {

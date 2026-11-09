@@ -3,6 +3,7 @@ package provider
 import (
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/stretchr/testify/assert"
@@ -140,6 +141,41 @@ func TestValidateNonBlank(t *testing.T) {
 				assert.Greater(t, diags.ErrorsCount(), 0, "Expected at least one error")
 			} else {
 				assert.Equal(t, 0, diags.ErrorsCount(), "Expected no errors, got: %v", diags.Errors())
+			}
+		})
+	}
+}
+
+func TestValidateMapElementsNonBlank(t *testing.T) {
+	tests := []struct {
+		name          string
+		value         types.Map
+		wantErrors    int
+		errorContains []string
+	}{
+		{name: "valid entries", value: types.MapValueMust(types.StringType, map[string]attr.Value{"env": types.StringValue("prod"), "my key": types.StringValue("my value")})},
+		{name: "empty map", value: types.MapValueMust(types.StringType, map[string]attr.Value{})},
+		{name: "null map is skipped", value: types.MapNull(types.StringType)},
+		{name: "unknown map is skipped", value: types.MapUnknown(types.StringType)},
+		{name: "unknown value is skipped", value: types.MapValueMust(types.StringType, map[string]attr.Value{"env": types.StringUnknown()})},
+		{name: "empty key", value: types.MapValueMust(types.StringType, map[string]attr.Value{"": types.StringValue("prod")}), wantErrors: 1, errorContains: []string{"annotations key cannot be empty."}},
+		{name: "whitespace-only key", value: types.MapValueMust(types.StringType, map[string]attr.Value{" \t\n": types.StringValue("prod")}), wantErrors: 1, errorContains: []string{"annotations key cannot be empty."}},
+		{name: "empty value", value: types.MapValueMust(types.StringType, map[string]attr.Value{"env": types.StringValue("")}), wantErrors: 1, errorContains: []string{"annotations value cannot be empty."}},
+		{name: "whitespace-only value", value: types.MapValueMust(types.StringType, map[string]attr.Value{"env": types.StringValue("   ")}), wantErrors: 1, errorContains: []string{"annotations value cannot be empty."}},
+		{name: "null value", value: types.MapValueMust(types.StringType, map[string]attr.Value{"env": types.StringNull()}), wantErrors: 1, errorContains: []string{`annotations value for key "env" cannot be null.`}},
+		{name: "blank key and blank value both reported", value: types.MapValueMust(types.StringType, map[string]attr.Value{" ": types.StringValue(" ")}), wantErrors: 2, errorContains: []string{"annotations key cannot be empty.", "annotations value cannot be empty."}},
+		{name: "blank key and null value both reported", value: types.MapValueMust(types.StringType, map[string]attr.Value{"": types.StringNull()}), wantErrors: 2, errorContains: []string{"annotations key cannot be empty.", `annotations value for key "" cannot be null.`}},
+		{name: "every invalid entry reported", value: types.MapValueMust(types.StringType, map[string]attr.Value{"ok": types.StringValue("x"), "a": types.StringValue(""), "b": types.StringNull()}), wantErrors: 2, errorContains: []string{"annotations value cannot be empty.", `annotations value for key "b" cannot be null.`}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var diags diag.Diagnostics
+			ValidateMapElementsNonBlank(tt.value, &diags, "annotations")
+
+			assert.Equal(t, tt.wantErrors, diags.ErrorsCount(), "unexpected errors: %v", diags.Errors())
+			for _, s := range tt.errorContains {
+				assertDiagContains(t, diags, s)
 			}
 		})
 	}

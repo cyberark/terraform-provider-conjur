@@ -145,7 +145,7 @@ func TestValidateSafeFields_Strings(t *testing.T) {
 	}
 	tests = append(tests,
 		testCase{attr: "type", name: "any value accepted (no client-side allow-list)", value: types.StringValue("some-new-type")},
-		testCase{attr: "type", name: "slash rejected", value: types.StringValue("static/x"), expectError: true, errorContains: "must not contain '/'"},
+		testCase{attr: "type", name: "slash rejected", value: types.StringValue("managed/x"), expectError: true, errorContains: "must not contain '/'"},
 	)
 
 	for _, tt := range tests {
@@ -161,20 +161,25 @@ func TestValidateSafeFields_Strings(t *testing.T) {
 	}
 }
 
-// TestValidateSafeFields_Annotations verifies that annotation keys must not be blank, while values may be.
+// TestValidateSafeFields_Annotations verifies that annotation keys and values must not be blank and values must not be null.
 func TestValidateSafeFields_Annotations(t *testing.T) {
 	tests := []struct {
-		name        string
-		value       types.Map
-		expectError bool
+		name          string
+		value         types.Map
+		expectError   bool
+		errorContains string
 	}{
 		{name: "normal key", value: safeAnnotations("env", "prod")},
-		{name: "empty value allowed", value: safeAnnotations("env", "")},
-		{name: "empty key", value: safeAnnotations("", "prod"), expectError: true},
-		{name: "empty key among normal keys", value: safeAnnotations("env", "prod", "", "x"), expectError: true},
-		{name: "whitespace-only key", value: safeAnnotations("   ", "x"), expectError: true},
-		{name: "tab-only key", value: safeAnnotations("\t", "x"), expectError: true},
+		{name: "empty value", value: safeAnnotations("env", ""), expectError: true, errorContains: "Safe annotations value cannot be empty."},
+		{name: "whitespace-only value", value: safeAnnotations("env", "   "), expectError: true, errorContains: "Safe annotations value cannot be empty."},
+		{name: "null value", value: types.MapValueMust(types.StringType, map[string]attr.Value{"env": types.StringNull()}), expectError: true, errorContains: `Safe annotations value for key "env" cannot be null.`},
+		{name: "unknown value", value: types.MapValueMust(types.StringType, map[string]attr.Value{"env": types.StringUnknown()})},
+		{name: "empty key", value: safeAnnotations("", "prod"), expectError: true, errorContains: "Safe annotations key cannot be empty."},
+		{name: "empty key among normal keys", value: safeAnnotations("env", "prod", "", "x"), expectError: true, errorContains: "Safe annotations key cannot be empty."},
+		{name: "whitespace-only key", value: safeAnnotations("   ", "x"), expectError: true, errorContains: "Safe annotations key cannot be empty."},
+		{name: "tab-only key", value: safeAnnotations("\t", "x"), expectError: true, errorContains: "Safe annotations key cannot be empty."},
 		{name: "key with inner space allowed", value: safeAnnotations("my key", "x")},
+		{name: "value with inner space allowed", value: safeAnnotations("env", "my value")},
 		{name: "empty map", value: safeAnnotations()},
 		{name: "null map", value: types.MapNull(types.StringType)},
 		{name: "unknown map", value: types.MapUnknown(types.StringType)},
@@ -188,7 +193,7 @@ func TestValidateSafeFields_Annotations(t *testing.T) {
 
 			validateSafeFields(&data, &diags)
 
-			assertDiagOutcome(t, diags, tt.expectError, "Safe annotation key cannot be empty.")
+			assertDiagOutcome(t, diags, tt.expectError, tt.errorContains)
 		})
 	}
 }
@@ -217,8 +222,8 @@ func TestSafeResource_ValidateConfig(t *testing.T) {
 		})},
 		{name: "blank name", data: base(func(d *SafeResourceModel) { d.Name = types.StringValue("  ") }), expectError: true, errorContains: []string{"Safe name cannot be empty."}},
 		{name: "blank type", data: base(func(d *SafeResourceModel) { d.Type = types.StringValue("") }), expectError: true, errorContains: []string{"Safe type cannot be empty."}},
-		{name: "slash in type", data: base(func(d *SafeResourceModel) { d.Type = types.StringValue("static/x") }), expectError: true, errorContains: []string{"Invalid safe type", "must not contain '/'"}},
-		{name: "leading slash in type", data: base(func(d *SafeResourceModel) { d.Type = types.StringValue("/static") }), expectError: true, errorContains: []string{"Invalid safe type", "must not contain '/'"}},
+		{name: "slash in type", data: base(func(d *SafeResourceModel) { d.Type = types.StringValue("managed/x") }), expectError: true, errorContains: []string{"Invalid safe type", "must not contain '/'"}},
+		{name: "leading slash in type", data: base(func(d *SafeResourceModel) { d.Type = types.StringValue("/managed") }), expectError: true, errorContains: []string{"Invalid safe type", "must not contain '/'"}},
 		{name: "blank description", data: base(func(d *SafeResourceModel) { d.Description = types.StringValue(" ") }), expectError: true, errorContains: []string{"Safe description cannot be empty."}},
 		{name: "blank environment", data: base(func(d *SafeResourceModel) { d.Environment = types.StringValue("") }), expectError: true, errorContains: []string{"Safe environment cannot be empty."}},
 		{name: "unknown name", data: base(func(d *SafeResourceModel) { d.Name = types.StringUnknown() })},
@@ -229,6 +234,11 @@ func TestSafeResource_ValidateConfig(t *testing.T) {
 		{name: "one unknown annotation element", data: base(func(d *SafeResourceModel) {
 			d.Annotations = types.MapValueMust(types.StringType, map[string]attr.Value{"a": types.StringValue("1"), "b": types.StringUnknown()})
 		})},
+		{name: "blank annotation key", data: base(func(d *SafeResourceModel) { d.Annotations = safeAnnotations(" ", "x") }), expectError: true, errorContains: []string{"Safe annotations key cannot be empty."}},
+		{name: "blank annotation value", data: base(func(d *SafeResourceModel) { d.Annotations = safeAnnotations("env", " ") }), expectError: true, errorContains: []string{"Safe annotations value cannot be empty."}},
+		{name: "null annotation value", data: base(func(d *SafeResourceModel) {
+			d.Annotations = types.MapValueMust(types.StringType, map[string]attr.Value{"env": types.StringNull()})
+		}), expectError: true, errorContains: []string{`Safe annotations value for key "env" cannot be null.`}},
 	}
 
 	for _, tt := range tests {
@@ -263,16 +273,16 @@ func TestBuildSafePayload(t *testing.T) {
 		annotations map[string]string
 		expected    conjurapi.Safe
 	}{
-		{name: "full plan", data: safeTestModel(), annotations: map[string]string{"env": "prod"}, expected: conjurapi.Safe{Type: "static", Name: "my-safe", Description: "desc", Environment: "prod", Annotations: map[string]string{"env": "prod"}}},
-		{name: "empty annotations map is non-nil", data: safeTestModel(), annotations: map[string]string{}, expected: conjurapi.Safe{Type: "static", Name: "my-safe", Description: "desc", Environment: "prod", Annotations: map[string]string{}}},
-		{name: "nil annotations normalized", data: safeTestModel(), annotations: nil, expected: conjurapi.Safe{Type: "static", Name: "my-safe", Description: "desc", Environment: "prod", Annotations: map[string]string{}}},
-		{name: "null description and environment become empty", data: modified(func(d *SafeResourceModel) { d.Description = types.StringNull(); d.Environment = types.StringNull() }), annotations: map[string]string{}, expected: conjurapi.Safe{Type: "static", Name: "my-safe", Annotations: map[string]string{}}},
+		{name: "full plan", data: safeTestModel(), annotations: map[string]string{"env": "prod"}, expected: conjurapi.Safe{Type: "managed", Name: "my-safe", Description: "desc", Environment: "prod", Annotations: map[string]string{"env": "prod"}}},
+		{name: "empty annotations map is non-nil", data: safeTestModel(), annotations: map[string]string{}, expected: conjurapi.Safe{Type: "managed", Name: "my-safe", Description: "desc", Environment: "prod", Annotations: map[string]string{}}},
+		{name: "nil annotations normalized", data: safeTestModel(), annotations: nil, expected: conjurapi.Safe{Type: "managed", Name: "my-safe", Description: "desc", Environment: "prod", Annotations: map[string]string{}}},
+		{name: "null description and environment become empty", data: modified(func(d *SafeResourceModel) { d.Description = types.StringNull(); d.Environment = types.StringNull() }), annotations: map[string]string{}, expected: conjurapi.Safe{Type: "managed", Name: "my-safe", Annotations: map[string]string{}}},
 		{name: "response-only fields never set", data: modified(func(d *SafeResourceModel) {
 			d.Replicated = types.BoolValue(true)
-			d.Id = types.StringValue("static/my-safe")
-		}), annotations: map[string]string{}, expected: conjurapi.Safe{Type: "static", Name: "my-safe", Description: "desc", Environment: "prod", Annotations: map[string]string{}}},
-		{name: "multiple annotations", data: safeTestModel(), annotations: map[string]string{"a": "1", "b": "2"}, expected: conjurapi.Safe{Type: "static", Name: "my-safe", Description: "desc", Environment: "prod", Annotations: map[string]string{"a": "1", "b": "2"}}},
-		{name: "name with slash", data: modified(func(d *SafeResourceModel) { d.Name = types.StringValue("team/app") }), annotations: map[string]string{}, expected: conjurapi.Safe{Type: "static", Name: "team/app", Description: "desc", Environment: "prod", Annotations: map[string]string{}}},
+			d.Id = types.StringValue("managed/my-safe")
+		}), annotations: map[string]string{}, expected: conjurapi.Safe{Type: "managed", Name: "my-safe", Description: "desc", Environment: "prod", Annotations: map[string]string{}}},
+		{name: "multiple annotations", data: safeTestModel(), annotations: map[string]string{"a": "1", "b": "2"}, expected: conjurapi.Safe{Type: "managed", Name: "my-safe", Description: "desc", Environment: "prod", Annotations: map[string]string{"a": "1", "b": "2"}}},
+		{name: "name with slash", data: modified(func(d *SafeResourceModel) { d.Name = types.StringValue("team/app") }), annotations: map[string]string{}, expected: conjurapi.Safe{Type: "managed", Name: "team/app", Description: "desc", Environment: "prod", Annotations: map[string]string{}}},
 	}
 
 	for _, tt := range tests {
@@ -294,7 +304,7 @@ func TestParseSafeResponse(t *testing.T) {
 		data := SafeResourceModel{
 			Id:          types.StringUnknown(),
 			Name:        types.StringValue("my-safe"),
-			Type:        types.StringValue("static"),
+			Type:        types.StringValue("managed"),
 			Description: types.StringUnknown(),
 			Environment: types.StringUnknown(),
 			Annotations: types.MapUnknown(types.StringType),
@@ -336,7 +346,7 @@ func TestParseSafeResponse(t *testing.T) {
 		{name: "replicated omitted, prior known false, kept", prior: prior(func(d *SafeResourceModel) { d.Replicated = types.BoolValue(false) }), safe: responseFunc(func(s *conjurapi.Safe) { s.Replicated = nil }), expected: expected(func(d *SafeResourceModel) { d.Replicated = types.BoolValue(false) })},
 		{name: "replicated omitted, prior unknown, stays unknown", prior: prior(nil), safe: responseFunc(func(s *conjurapi.Safe) { s.Replicated = nil }), expected: expected(func(d *SafeResourceModel) { d.Replicated = types.BoolUnknown() })},
 		{name: "replicated omitted, prior null, stays null", prior: prior(func(d *SafeResourceModel) { d.Replicated = types.BoolNull() }), safe: responseFunc(func(s *conjurapi.Safe) { s.Replicated = nil }), expected: expected(func(d *SafeResourceModel) { d.Replicated = types.BoolNull() })},
-		{name: "name with slash", prior: prior(func(d *SafeResourceModel) { d.Name = types.StringValue("a/b") }), safe: responseFunc(func(s *conjurapi.Safe) { s.Name = "a/b" }), expected: expected(func(d *SafeResourceModel) { d.Id = types.StringValue("static/a/b"); d.Name = types.StringValue("a/b") })},
+		{name: "name with slash", prior: prior(func(d *SafeResourceModel) { d.Name = types.StringValue("a/b") }), safe: responseFunc(func(s *conjurapi.Safe) { s.Name = "a/b" }), expected: expected(func(d *SafeResourceModel) { d.Id = types.StringValue("managed/a/b"); d.Name = types.StringValue("a/b") })},
 		{name: "nil response", prior: prior(nil), safe: nil, expectError: true, errorContains: "the response is empty"},
 		{name: "response for another name keeps the requested identity", prior: prior(nil), safe: responseFunc(func(s *conjurapi.Safe) { s.Name = "other" }), expected: expected(nil)},
 		{name: "response for another type keeps the requested identity", prior: prior(nil), safe: responseFunc(func(s *conjurapi.Safe) { s.Type = "dynamic" }), expected: expected(nil)},
@@ -370,22 +380,22 @@ func TestSafeResource_ImportState(t *testing.T) {
 		wantName    string
 		expectError bool
 	}{
-		{name: "simple", id: "static/my-safe", wantType: "static", wantName: "my-safe"},
-		{name: "splits on first slash only", id: "static/a/b", wantType: "static", wantName: "a/b"},
-		{name: "nested path", id: "static/team/app/db", wantType: "static", wantName: "team/app/db"},
-		{name: "name starts with a digit", id: "static/1safe", wantType: "static", wantName: "1safe"},
-		{name: "name ends with a digit", id: "static/safe1", wantType: "static", wantName: "safe1"},
-		{name: "name starts with a dash", id: "static/-safe", wantType: "static", wantName: "-safe"},
-		{name: "name with underscore", id: "static/my_safe", wantType: "static", wantName: "my_safe"},
-		{name: "single-character name", id: "static/a", wantType: "static", wantName: "a"},
+		{name: "simple", id: "managed/my-safe", wantType: "managed", wantName: "my-safe"},
+		{name: "splits on first slash only", id: "managed/a/b", wantType: "managed", wantName: "a/b"},
+		{name: "nested path", id: "managed/team/app/db", wantType: "managed", wantName: "team/app/db"},
+		{name: "name starts with a digit", id: "managed/1safe", wantType: "managed", wantName: "1safe"},
+		{name: "name ends with a digit", id: "managed/safe1", wantType: "managed", wantName: "safe1"},
+		{name: "name starts with a dash", id: "managed/-safe", wantType: "managed", wantName: "-safe"},
+		{name: "name with underscore", id: "managed/my_safe", wantType: "managed", wantName: "my_safe"},
+		{name: "single-character name", id: "managed/a", wantType: "managed", wantName: "a"},
 		{name: "no slash", id: "my-safe", expectError: true},
 		{name: "empty", id: "", expectError: true},
 		{name: "empty type", id: "/my-safe", expectError: true},
-		{name: "empty name", id: "static/", expectError: true},
+		{name: "empty name", id: "managed/", expectError: true},
 		{name: "only a slash", id: "/", expectError: true},
-		{name: "name starts with a slash", id: "static//a", wantType: "static", wantName: "/a"},
-		{name: "name ends with a slash", id: "static/a/", wantType: "static", wantName: "a/"},
-		{name: "nested name ends with a slash", id: "static/a/b/", wantType: "static", wantName: "a/b/"},
+		{name: "name starts with a slash", id: "managed//a", wantType: "managed", wantName: "/a"},
+		{name: "name ends with a slash", id: "managed/a/", wantType: "managed", wantName: "a/"},
+		{name: "nested name ends with a slash", id: "managed/a/b/", wantType: "managed", wantName: "a/b/"},
 	}
 
 	for _, tt := range tests {
@@ -422,9 +432,9 @@ func TestSafeResource_Create(t *testing.T) {
 	minimal := plan
 	minimal.Description, minimal.Environment, minimal.Annotations = types.StringNull(), types.StringNull(), safeAnnotations()
 	minimalState := SafeResourceModel{
-		Id:          types.StringValue("static/my-safe"),
+		Id:          types.StringValue("managed/my-safe"),
 		Name:        types.StringValue("my-safe"),
-		Type:        types.StringValue("static"),
+		Type:        types.StringValue("managed"),
 		Description: types.StringNull(),
 		Environment: types.StringNull(),
 		Annotations: safeAnnotations(),
@@ -446,7 +456,7 @@ func TestSafeResource_Create(t *testing.T) {
 			data: plan,
 			setupMock: func(m *mocks.MockClientV2) {
 				m.On("CreateSafe", mock.MatchedBy(func(s conjurapi.Safe) bool {
-					return s.Type == "static" && s.Name == "my-safe" && s.Description == "desc" && s.Environment == "prod" && reflect.DeepEqual(s.Annotations, map[string]string{"env": "prod"})
+					return s.Type == "managed" && s.Name == "my-safe" && s.Description == "desc" && s.Environment == "prod" && reflect.DeepEqual(s.Annotations, map[string]string{"env": "prod"})
 				})).Return(safeServerResponse(), nil)
 			},
 			expectedState: &fullState,
@@ -457,7 +467,7 @@ func TestSafeResource_Create(t *testing.T) {
 			setupMock: func(m *mocks.MockClientV2) {
 				m.On("CreateSafe", mock.MatchedBy(func(s conjurapi.Safe) bool {
 					return s.Annotations != nil && len(s.Annotations) == 0 && s.Description == "" && s.Environment == ""
-				})).Return(&conjurapi.Safe{Type: "static", Name: "my-safe", Replicated: new(true)}, nil)
+				})).Return(&conjurapi.Safe{Type: "managed", Name: "my-safe", Replicated: new(true)}, nil)
 			},
 			expectedState: &minimalState,
 		},
@@ -475,10 +485,10 @@ func TestSafeResource_Create(t *testing.T) {
 			m.On("CreateSafe", mock.Anything).Return(nil, fmt.Errorf("permission denied"))
 		}, expectError: true, errorContains: []string{"Unable to create safe", "permission denied"}},
 		{name: "forbidden", data: plan, setupMock: func(m *mocks.MockClientV2) { m.On("CreateSafe", mock.Anything).Return(nil, forbidden) }, expectError: true, errorContains: []string{"Unable to create safe", "status 403: Forbidden"}},
-		{name: "already exists (409)", data: plan, setupMock: func(m *mocks.MockClientV2) { m.On("CreateSafe", mock.Anything).Return(nil, conflict) }, expectError: true, errorContains: []string{"Safe Already Exists", "already exists", "terraform import", "static/my-safe"}},
+		{name: "already exists (409)", data: plan, setupMock: func(m *mocks.MockClientV2) { m.On("CreateSafe", mock.Anything).Return(nil, conflict) }, expectError: true, errorContains: []string{"Safe Already Exists", "already exists", "terraform import", "managed/my-safe"}},
 		{name: "wrapped 409", data: plan, setupMock: func(m *mocks.MockClientV2) {
 			m.On("CreateSafe", mock.Anything).Return(nil, fmt.Errorf("creating safe: %w", conflict))
-		}, expectError: true, errorContains: []string{"Safe Already Exists", "already exists", "terraform import", "static/my-safe"}},
+		}, expectError: true, errorContains: []string{"Safe Already Exists", "already exists", "terraform import", "managed/my-safe"}},
 		{name: "SDK SaaS gate", data: plan, setupMock: func(m *mocks.MockClientV2) {
 			m.On("CreateSafe", mock.Anything).Return(nil, &contract.FeatureNotSupportedError{
 				FeatureName: string(contract.CapabilitySafesV2), Platform: "Idira Secrets Manager/Conjur OSS",
@@ -538,8 +548,8 @@ func TestSafeResource_Create_ParseFailureAddsReconcileHint(t *testing.T) {
 
 			resp := runSafeCreate(newTestSafeResource(mockV2), planned)
 
-			assertDiagOutcome(t, resp.Diagnostics, true, `The create request for safe "static/my-safe" succeeded`)
-			assertDiagContains(t, resp.Diagnostics, "import it with `terraform import <resource address> \"static/my-safe\"`, or delete it")
+			assertDiagOutcome(t, resp.Diagnostics, true, `The create request for safe "managed/my-safe" succeeded`)
+			assertDiagContains(t, resp.Diagnostics, "import it with `terraform import <resource address> \"managed/my-safe\"`, or delete it")
 			assertDiagContains(t, resp.Diagnostics, tt.errorContains)
 			assert.True(t, resp.State.Raw.IsNull())
 			mockV2.AssertExpectations(t)
@@ -587,39 +597,39 @@ func TestSafeResource_Read(t *testing.T) {
 		warningContains string
 		expectedState   *SafeResourceModel
 	}{
-		{name: "successful read", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "static", "my-safe").Return(safeServerResponse(), nil) }, expectedState: &full},
+		{name: "successful read", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "managed", "my-safe").Return(safeServerResponse(), nil) }, expectedState: &full},
 		{
 			name: "drift is picked up",
 			data: safeTestModel(),
 			setupMock: func(m *mocks.MockClientV2) {
-				m.On("GetSafe", "static", "my-safe").Return(withResponse(func(s *conjurapi.Safe) {
+				m.On("GetSafe", "managed", "my-safe").Return(withResponse(func(s *conjurapi.Safe) {
 					s.Description, s.Annotations, s.Replicated = "changed", map[string]string{"env": "dev"}, new(true)
 				}), nil)
 			},
 			expectedState: &drifted,
 		},
 		{name: "server dropped optional fields", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) {
-			m.On("GetSafe", "static", "my-safe").Return(&conjurapi.Safe{Type: "static", Name: "my-safe", Replicated: new(false)}, nil)
+			m.On("GetSafe", "managed", "my-safe").Return(&conjurapi.Safe{Type: "managed", Name: "my-safe", Replicated: new(false)}, nil)
 		}, expectedState: &dropped},
 		{name: "replicated omitted, prior state value kept", data: replicatedTrue, setupMock: func(m *mocks.MockClientV2) {
-			m.On("GetSafe", "static", "my-safe").Return(withResponse(func(s *conjurapi.Safe) { s.Replicated = nil }), nil)
+			m.On("GetSafe", "managed", "my-safe").Return(withResponse(func(s *conjurapi.Safe) { s.Replicated = nil }), nil)
 		}, expectedState: &replicatedTrue},
-		{name: "read after import", data: imported, setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "static", "my-safe").Return(safeServerResponse(), nil) }, expectedState: &full},
+		{name: "read after import", data: imported, setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "managed", "my-safe").Return(safeServerResponse(), nil) }, expectedState: &full},
 		{name: "read after import, replicated omitted", data: imported, setupMock: func(m *mocks.MockClientV2) {
-			m.On("GetSafe", "static", "my-safe").Return(withResponse(func(s *conjurapi.Safe) { s.Replicated = nil }), nil)
+			m.On("GetSafe", "managed", "my-safe").Return(withResponse(func(s *conjurapi.Safe) { s.Replicated = nil }), nil)
 		}, expectedState: &importedNoReplicated},
-		{name: "not found", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "static", "my-safe").Return(nil, notFound) }, expectRemoved: true, warningContains: "Safe Not Found"},
+		{name: "not found", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "managed", "my-safe").Return(nil, notFound) }, expectRemoved: true, warningContains: "Safe Not Found"},
 		{name: "wrapped not found", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) {
-			m.On("GetSafe", "static", "my-safe").Return(nil, fmt.Errorf("reading safe: %w", notFound))
+			m.On("GetSafe", "managed", "my-safe").Return(nil, fmt.Errorf("reading safe: %w", notFound))
 		}, expectRemoved: true, warningContains: "Safe Not Found"},
-		{name: "unauthorized", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "static", "my-safe").Return(nil, unauthorized) }, expectError: true, errorContains: "Unable to read safe, got error: status 401: Unauthorized"},
-		{name: "forbidden", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "static", "my-safe").Return(nil, forbidden) }, expectError: true, errorContains: "status 403: Forbidden"},
-		{name: "internal error", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "static", "my-safe").Return(nil, internal) }, expectError: true, errorContains: "status 500: Internal Server Error"},
-		{name: "decode error", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "static", "my-safe").Return(nil, syntaxErr) }, expectError: true, errorContains: "Unable to read safe"},
+		{name: "unauthorized", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "managed", "my-safe").Return(nil, unauthorized) }, expectError: true, errorContains: "Unable to read safe, got error: status 401: Unauthorized"},
+		{name: "forbidden", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "managed", "my-safe").Return(nil, forbidden) }, expectError: true, errorContains: "status 403: Forbidden"},
+		{name: "internal error", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "managed", "my-safe").Return(nil, internal) }, expectError: true, errorContains: "status 500: Internal Server Error"},
+		{name: "decode error", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "managed", "my-safe").Return(nil, syntaxErr) }, expectError: true, errorContains: "Unable to read safe"},
 		{name: "response for another safe keeps the requested identity", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) {
-			m.On("GetSafe", "static", "my-safe").Return(withResponse(func(s *conjurapi.Safe) { s.Name = "other" }), nil)
+			m.On("GetSafe", "managed", "my-safe").Return(withResponse(func(s *conjurapi.Safe) { s.Name = "other" }), nil)
 		}, expectedState: &full},
-		{name: "nil response", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "static", "my-safe").Return(nil, nil) }, expectError: true, errorContains: "Unable to parse read safe response"},
+		{name: "nil response", data: safeTestModel(), setupMock: func(m *mocks.MockClientV2) { m.On("GetSafe", "managed", "my-safe").Return(nil, nil) }, expectError: true, errorContains: "Unable to parse read safe response"},
 	}
 
 	for _, tt := range tests {
@@ -690,7 +700,7 @@ func TestSafeResource_Update(t *testing.T) {
 			planned: newDescription,
 			setupMock: func(m *mocks.MockClientV2) {
 				m.On("ReplaceSafe", mock.MatchedBy(func(s conjurapi.Safe) bool {
-					return s.Type == "static" && s.Name == "my-safe" && s.Description == "new" && s.Environment == "prod" && reflect.DeepEqual(s.Annotations, map[string]string{"env": "prod"})
+					return s.Type == "managed" && s.Name == "my-safe" && s.Description == "new" && s.Environment == "prod" && reflect.DeepEqual(s.Annotations, map[string]string{"env": "prod"})
 				})).Return(withResponse(func(s *conjurapi.Safe) { s.Description = "new" }), nil)
 			},
 			expectedState: &newDescription,
@@ -796,7 +806,7 @@ func TestSafeResource_Update_ParseFailureAddsRefreshHint(t *testing.T) {
 
 			resp := runSafeUpdate(newTestSafeResource(mockV2), prior, planned)
 
-			assertDiagOutcome(t, resp.Diagnostics, true, `The update request for safe "static/my-safe" succeeded`)
+			assertDiagOutcome(t, resp.Diagnostics, true, `The update request for safe "managed/my-safe" succeeded`)
 			assertDiagContains(t, resp.Diagnostics, "terraform apply -refresh-only")
 			assertDiagContains(t, resp.Diagnostics, tt.errorContains)
 			var got SafeResourceModel
@@ -812,7 +822,7 @@ func TestSafeResource_Delete(t *testing.T) {
 	notFound := &response.ConjurError{Code: http.StatusNotFound, Message: "404 Not Found"}
 	forbiddenManaged := &response.ConjurError{Code: http.StatusForbidden, Message: "cannot delete"}
 	internal := &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}
-	managedErr := []string{`Unable to delete safe "static/my-safe"`, "status 403: cannot delete", "If this is a 'managed' safe", "terraform state rm <resource address>"}
+	managedErr := []string{`Unable to delete safe "managed/my-safe"`, "status 403: cannot delete", "If this is a 'managed' safe", "terraform state rm <resource address>"}
 	tests := []struct {
 		name             string
 		deleteErr        error
@@ -833,7 +843,7 @@ func TestSafeResource_Delete(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mockV2 := mocks.NewMockClientV2(t)
-			mockV2.On("DeleteSafe", "static", "my-safe").Return(tt.deleteErr).Once()
+			mockV2.On("DeleteSafe", "managed", "my-safe").Return(tt.deleteErr).Once()
 
 			resp := runSafeDelete(newTestSafeResource(mockV2), safeTestModel())
 
@@ -867,9 +877,10 @@ func TestSafeResource_ApplyRevalidates(t *testing.T) {
 	}{
 		{name: "blank name", change: func(m *SafeResourceModel) { m.Name = types.StringValue(" ") }, errorContains: []string{"Safe name cannot be empty."}},
 		{name: "blank type", change: func(m *SafeResourceModel) { m.Type = types.StringValue("") }, errorContains: []string{"Safe type cannot be empty."}},
-		{name: "slash in type", change: func(m *SafeResourceModel) { m.Type = types.StringValue("static/x") }, errorContains: []string{"Invalid safe type", "must not contain '/'"}},
-		{name: "empty annotation key", change: func(m *SafeResourceModel) { m.Annotations = safeAnnotations("", "x") }, errorContains: []string{"Safe annotation key cannot be empty."}},
-		{name: "whitespace-only annotation key", change: func(m *SafeResourceModel) { m.Annotations = safeAnnotations("   ", "x") }, errorContains: []string{"Safe annotation key cannot be empty."}},
+		{name: "slash in type", change: func(m *SafeResourceModel) { m.Type = types.StringValue("managed/x") }, errorContains: []string{"Invalid safe type", "must not contain '/'"}},
+		{name: "empty annotation key", change: func(m *SafeResourceModel) { m.Annotations = safeAnnotations("", "x") }, errorContains: []string{"Safe annotations key cannot be empty."}},
+		{name: "whitespace-only annotation key", change: func(m *SafeResourceModel) { m.Annotations = safeAnnotations("   ", "x") }, errorContains: []string{"Safe annotations key cannot be empty."}},
+		{name: "empty annotation value", change: func(m *SafeResourceModel) { m.Annotations = safeAnnotations("env", "") }, errorContains: []string{"Safe annotations value cannot be empty."}},
 	}
 
 	for _, tt := range tests {
@@ -941,7 +952,7 @@ func TestSafeResource_ErrorDetailIsSanitized(t *testing.T) {
 		},
 		{
 			name:           "read API error",
-			setupMock:      func(m *mocks.MockClientV2) { m.On("GetSafe", "static", "my-safe").Return(nil, serverErr) },
+			setupMock:      func(m *mocks.MockClientV2) { m.On("GetSafe", "managed", "my-safe").Return(nil, serverErr) },
 			run:            func(r *SafeResource) diag.Diagnostics { return runSafeRead(r, safeTestModel()).Diagnostics },
 			detailContains: []string{"Unable to read safe, got error: " + sanitized, "... (truncated)"},
 		},
@@ -957,7 +968,7 @@ func TestSafeResource_ErrorDetailIsSanitized(t *testing.T) {
 		},
 		{
 			name:           "delete API error",
-			setupMock:      func(m *mocks.MockClientV2) { m.On("DeleteSafe", "static", "my-safe").Return(serverErr) },
+			setupMock:      func(m *mocks.MockClientV2) { m.On("DeleteSafe", "managed", "my-safe").Return(serverErr) },
 			run:            func(r *SafeResource) diag.Diagnostics { return runSafeDelete(r, safeTestModel()).Diagnostics },
 			detailContains: []string{"Unable to delete safe, got error: " + sanitized, "... (truncated)"},
 		},
@@ -1005,9 +1016,9 @@ func safeAnnotations(kv ...string) types.Map {
 
 func safeTestModel() SafeResourceModel {
 	return SafeResourceModel{
-		Id:          types.StringValue("static/my-safe"),
+		Id:          types.StringValue("managed/my-safe"),
 		Name:        types.StringValue("my-safe"),
-		Type:        types.StringValue("static"),
+		Type:        types.StringValue("managed"),
 		Description: types.StringValue("desc"),
 		Environment: types.StringValue("prod"),
 		Annotations: safeAnnotations("env", "prod"),
@@ -1017,7 +1028,7 @@ func safeTestModel() SafeResourceModel {
 
 func safeServerResponse() *conjurapi.Safe {
 	return &conjurapi.Safe{
-		Type:        "static",
+		Type:        "managed",
 		Name:        "my-safe",
 		Description: "desc",
 		Environment: "prod",

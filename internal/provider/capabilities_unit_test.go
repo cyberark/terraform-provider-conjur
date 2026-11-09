@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
@@ -55,7 +56,6 @@ func TestCapabilityDefinitionsAreExhaustive(t *testing.T) {
 		assert.NotEmpty(t, def.environments, "capability %s is supported on no environment", c)
 
 		for _, env := range def.environments {
-			env := env
 			assert.Contains(t,
 				[]conjurapi.EnvironmentType{conjurapi.EnvironmentSaaS, conjurapi.EnvironmentSH, conjurapi.EnvironmentOSS},
 				env, "capability %s lists unknown environment %q", c, env.String())
@@ -373,13 +373,7 @@ func TestEveryResourceDeclaresACapability(t *testing.T) {
 	for _, gr := range gatedResources() {
 		t.Run(fmt.Sprintf("%s/%s", gr.typeName, gr.capability), func(t *testing.T) {
 			clients := mockClientsForEnvironment(t, conjurapi.EnvironmentSH)
-			supportedOnSH := false
-			for _, env := range capabilities[gr.capability].environments {
-				if env == conjurapi.EnvironmentSH {
-					supportedOnSH = true
-					break
-				}
-			}
+			supportedOnSH := slices.Contains(capabilities[gr.capability].environments, conjurapi.EnvironmentSH)
 
 			diags := gr.configure(clients)
 

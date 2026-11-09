@@ -88,6 +88,20 @@ func TestBranchQualifiedID(t *testing.T) {
 	}
 }
 
+func TestFormatAndParseSafeID(t *testing.T) {
+	assert.Equal(t, "managed/my-safe", formatSafeID("managed", "my-safe"))
+	assert.Equal(t, "managed/a/b", formatSafeID("managed", "a/b"))
+
+	for _, tt := range []struct{ safeType, name string }{{"managed", "my-safe"}, {"managed", "a/b"}, {"managed", "1safe"}} {
+		t.Run(tt.safeType+"/"+tt.name, func(t *testing.T) {
+			gotType, gotName, err := parseSafeID(formatSafeID(tt.safeType, tt.name))
+			require.NoError(t, err)
+			assert.Equal(t, tt.safeType, gotType)
+			assert.Equal(t, tt.name, gotName)
+		})
+	}
+}
+
 func TestJoinPath(t *testing.T) {
 	tests := []struct {
 		name     string

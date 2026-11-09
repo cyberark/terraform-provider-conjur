@@ -261,3 +261,18 @@ func ValidatePrivileges(privileges types.List, diagnostics *diag.Diagnostics, fi
 		}
 	}
 }
+
+// ValidateMapElementsNonBlank validates that none of the keys/values inside the given types.Map are blank, if they are not unknown (empty or whitespace-only).
+// Null map values are rejected. Unknown values are skipped because they may not be resolved during ValidateConfig.
+func ValidateMapElementsNonBlank(annotations types.Map, diagnostics *diag.Diagnostics, fieldName string) {
+	for key, value := range annotations.Elements() {
+		ValidateNonBlank(types.StringValue(key), diagnostics, fieldName+" key")
+		if strValue, ok := value.(types.String); ok {
+			if strValue.IsNull() {
+				diagnostics.AddError("Invalid value", fmt.Sprintf("%s value for key %q cannot be null.", fieldName, key))
+				continue
+			}
+			ValidateNonBlank(strValue, diagnostics, fieldName+" value")
+		}
+	}
+}
