@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
@@ -926,5 +927,384 @@ func managedSecretUpdateMatches(got, want conjurapi.ManagedSecretUpdate) bool {
 func managedSecretUpdateAPI(m *mocks.MockClientV2, replace *conjurapi.ManagedSecretUpdate, result *conjurapi.ManagedSecret, apiErr error) {
 	if replace != nil {
 		m.On("ReplaceManagedSecret", "my-safe", "my-secret", mock.MatchedBy(func(u conjurapi.ManagedSecretUpdate) bool { return managedSecretUpdateMatches(u, *replace) })).Return(result, apiErr).Once()
+	}
+}
+
+// TestManagedSecretResource_Update verifies how Update picks the API call from the detected changes, the payloads sent, the state built from the response (or kept from the prior state), and the error diagnostics.
+func TestManagedSecretResource_Update(t *testing.T) {
+	notFound := &response.ConjurError{Code: http.StatusNotFound, Message: "404 Not Found"}
+	forbidden := &response.ConjurError{Code: http.StatusForbidden, Message: "Forbidden"}
+	const later = "2026-02-03T04:05:06Z"
+	base := managedSecretTestModel()
+	withModel := func(m ManagedSecretResourceModel, mod func(*ManagedSecretResourceModel)) ManagedSecretResourceModel {
+		mod(&m)
+		return m
+	}
+	priorNoMime := withModel(base, func(m *ManagedSecretResourceModel) { m.MimeType = types.StringNull() })
+	priorNoVersion := withModel(base, func(m *ManagedSecretResourceModel) { m.ValueWOVersion = types.Int32Null() })
+	unchanged := managedSecretUpdatePlanned(base, nil)
+	versionBumped := managedSecretUpdatePlanned(base, func(m *ManagedSecretResourceModel) { m.ValueWOVersion = types.Int32Value(2) })
+	versionBumpedNoMime := managedSecretUpdatePlanned(priorNoMime, func(m *ManagedSecretResourceModel) { m.ValueWOVersion = types.Int32Value(2) })
+	versionSet := managedSecretUpdatePlanned(priorNoVersion, func(m *ManagedSecretResourceModel) { m.ValueWOVersion = types.Int32Value(1) })
+	mimeChanged := managedSecretUpdatePlanned(base, func(m *ManagedSecretResourceModel) { m.MimeType = types.StringValue("application/json") })
+	mimeRemoved := managedSecretUpdatePlanned(base, func(m *ManagedSecretResourceModel) { m.MimeType = types.StringNull() })
+	annotationAdded := managedSecretUpdatePlanned(base, func(m *ManagedSecretResourceModel) {
+		m.Annotations = testAnnotations("env", "prod", "team", "x")
+	})
+	annotationChanged := managedSecretUpdatePlanned(base, func(m *ManagedSecretResourceModel) { m.Annotations = testAnnotations("env", "dev") })
+	annotationsRemoved := managedSecretUpdatePlanned(base, func(m *ManagedSecretResourceModel) { m.Annotations = testAnnotations() })
+	bothChanged := managedSecretUpdatePlanned(base, func(m *ManagedSecretResourceModel) {
+		m.MimeType, m.ValueWOVersion = types.StringValue("application/json"), types.Int32Value(2)
+	})
+	jsonMime := func(m *conjurapi.ManagedSecret) { m.MimeType = "application/json" }
+	tests := []struct {
+		name          string
+		prior         ManagedSecretResourceModel
+		planned       ManagedSecretResourceModel
+		valueWO       types.String
+		replace       *conjurapi.ManagedSecretUpdate
+		result        *conjurapi.ManagedSecret
+		apiErr        error
+		expectError   bool
+		errorContains []string
+		expectedState ManagedSecretResourceModel
+	}{
+		{name: "nothing changed, no value_wo: no API call, computed values kept", prior: base, planned: unchanged, valueWO: types.StringNull(), expectedState: base},
+		{name: "nothing changed, value_wo with the same version: no API call", prior: base, planned: unchanged, valueWO: types.StringValue("same-secret"), expectedState: base},
+		{name: "value only, mime configured: ReplaceManagedSecret with the full plan", prior: base, planned: versionBumped, valueWO: types.StringValue("new-secret"), replace: &conjurapi.ManagedSecretUpdate{Value: "new-secret", MimeType: "text/plain", Annotations: map[string]string{"env": "prod"}}, result: msUpdateResponse(2, later, nil), expectedState: managedSecretUpdateExpected(versionBumped, 2, later)},
+		{name: "value only, mime not configured: ReplaceManagedSecret with the value", prior: priorNoMime, planned: versionBumpedNoMime, valueWO: types.StringValue("new-secret"), replace: &conjurapi.ManagedSecretUpdate{Value: "new-secret", Annotations: map[string]string{"env": "prod"}}, result: msUpdateResponse(2, later, func(m *conjurapi.ManagedSecret) { m.MimeType = "" }), expectedState: managedSecretUpdateExpected(versionBumpedNoMime, 2, later)},
+		{name: "mime changed, unchanged value_wo is not sent", prior: base, planned: mimeChanged, valueWO: types.StringValue("same-secret"), replace: &conjurapi.ManagedSecretUpdate{MimeType: "application/json", Annotations: map[string]string{"env": "prod"}}, result: msUpdateResponse(1, later, jsonMime), expectedState: managedSecretUpdateExpected(mimeChanged, 1, later)},
+		{name: "replicated omitted by the server keeps the value from the plan", prior: base, planned: mimeChanged, valueWO: types.StringNull(), replace: &conjurapi.ManagedSecretUpdate{MimeType: "application/json", Annotations: map[string]string{"env": "prod"}}, result: msUpdateResponse(1, later, func(m *conjurapi.ManagedSecret) {
+			m.MimeType, m.Replicated, m.Safe = "application/json", nil, nil
+		}), expectedState: managedSecretUpdateExpected(mimeChanged, 1, later)},
+		{name: "annotation added", prior: base, planned: annotationAdded, valueWO: types.StringValue("same-secret"), replace: &conjurapi.ManagedSecretUpdate{MimeType: "text/plain", Annotations: map[string]string{"env": "prod", "team": "x"}}, result: msUpdateResponse(1, later, func(m *conjurapi.ManagedSecret) { m.Annotations = map[string]string{"env": "prod", "team": "x"} }), expectedState: managedSecretUpdateExpected(annotationAdded, 1, later)},
+		{name: "annotation changed", prior: base, planned: annotationChanged, valueWO: types.StringNull(), replace: &conjurapi.ManagedSecretUpdate{MimeType: "text/plain", Annotations: map[string]string{"env": "dev"}}, result: msUpdateResponse(1, later, func(m *conjurapi.ManagedSecret) { m.Annotations = map[string]string{"env": "dev"} }), expectedState: managedSecretUpdateExpected(annotationChanged, 1, later)},
+		{name: "all annotations removed, empty map in the state", prior: base, planned: annotationsRemoved, valueWO: types.StringNull(), replace: &conjurapi.ManagedSecretUpdate{MimeType: "text/plain"}, result: msUpdateResponse(1, later, func(m *conjurapi.ManagedSecret) { m.Annotations = nil }), expectedState: managedSecretUpdateExpected(annotationsRemoved, 1, later)},
+		{name: "mime removed, empty mime in the payload and null in the state", prior: base, planned: mimeRemoved, valueWO: types.StringValue("same-secret"), replace: &conjurapi.ManagedSecretUpdate{Annotations: map[string]string{"env": "prod"}}, result: msUpdateResponse(1, later, func(m *conjurapi.ManagedSecret) { m.MimeType = "" }), expectedState: managedSecretUpdateExpected(mimeRemoved, 1, later)},
+		{name: "metadata and value changed: full payload", prior: base, planned: bothChanged, valueWO: types.StringValue("new-secret"), replace: &conjurapi.ManagedSecretUpdate{Value: "new-secret", MimeType: "application/json", Annotations: map[string]string{"env": "prod"}}, result: msUpdateResponse(2, later, jsonMime), expectedState: managedSecretUpdateExpected(bothChanged, 2, later)},
+		{name: "version bumped without value_wo: no value sent, no API call", prior: base, planned: versionBumped, valueWO: types.StringNull(), expectedState: withModel(base, func(m *ManagedSecretResourceModel) { m.ValueWOVersion = types.Int32Value(2) })},
+		{name: "state without version (after import), version planned: value is sent", prior: priorNoVersion, planned: versionSet, valueWO: types.StringValue("new-secret"), replace: &conjurapi.ManagedSecretUpdate{Value: "new-secret", MimeType: "text/plain", Annotations: map[string]string{"env": "prod"}}, result: msUpdateResponse(2, later, nil), expectedState: managedSecretUpdateExpected(versionSet, 2, later)},
+		{name: "generic API error, payload with the value", prior: base, planned: bothChanged, valueWO: types.StringValue("new-secret"), replace: &conjurapi.ManagedSecretUpdate{Value: "new-secret", MimeType: "application/json", Annotations: map[string]string{"env": "prod"}}, apiErr: fmt.Errorf("boom"), expectError: true, errorContains: []string{"Unable to update managed secret, got error: boom"}},
+		{name: "404 on replace: error, no state removal", prior: base, planned: mimeChanged, valueWO: types.StringNull(), replace: &conjurapi.ManagedSecretUpdate{MimeType: "application/json", Annotations: map[string]string{"env": "prod"}}, apiErr: notFound, expectError: true, errorContains: []string{"Secret Not Found", "no longer exists in Secrets Manager", "terraform apply -refresh-only", `"my-safe/my-secret"`}},
+		{name: "404 on value-only replace: error, no state removal", prior: base, planned: versionBumped, valueWO: types.StringValue("new-secret"), replace: &conjurapi.ManagedSecretUpdate{Value: "new-secret", MimeType: "text/plain", Annotations: map[string]string{"env": "prod"}}, apiErr: fmt.Errorf("replacing: %w", notFound), expectError: true, errorContains: []string{"Secret Not Found", "no longer exists in Secrets Manager", "terraform apply -refresh-only"}},
+		{name: "forbidden", prior: base, planned: mimeChanged, valueWO: types.StringValue("same-secret"), replace: &conjurapi.ManagedSecretUpdate{MimeType: "application/json", Annotations: map[string]string{"env": "prod"}}, apiErr: forbidden, expectError: true, errorContains: []string{"Unable to update managed secret", "status 403: Forbidden"}},
+		{name: "SDK SaaS gate", prior: base, planned: mimeChanged, valueWO: types.StringNull(), replace: &conjurapi.ManagedSecretUpdate{MimeType: "application/json", Annotations: map[string]string{"env": "prod"}}, apiErr: &contract.FeatureNotSupportedError{FeatureName: string(contract.CapabilitySafesV2), Platform: "Idira Secrets Manager/Conjur OSS"}, expectError: true, errorContains: []string{"Unable to update managed secret", "is not supported in"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+			managedSecretUpdateAPI(mockV2, tt.replace, tt.result, tt.apiErr)
+
+			resp := runManagedSecretUpdate(newTestManagedSecretResource(mockV2), tt.prior, tt.planned, tt.valueWO)
+
+			assertDiagOutcome(t, resp.Diagnostics, tt.expectError, "")
+			for _, s := range tt.errorContains {
+				assertDiagContains(t, resp.Diagnostics, s)
+			}
+			assert.Empty(t, resp.Diagnostics.Warnings())
+			if !tt.valueWO.IsNull() {
+				for _, d := range resp.Diagnostics {
+					assert.NotContains(t, d.Summary()+d.Detail(), tt.valueWO.ValueString(), "the secret value must not leak into diagnostics")
+				}
+			}
+			assert.False(t, resp.State.Raw.IsNull(), "state must not be removed")
+			var got ManagedSecretResourceModel
+			require.False(t, resp.State.Get(context.Background(), &got).HasError())
+			if tt.expectError {
+				assert.Equal(t, tt.prior, got, "state must be left untouched on error")
+			} else {
+				assert.Equal(t, tt.expectedState, got)
+			}
+			assert.True(t, got.ValueWO.IsNull(), "value_wo must never be stored in the state")
+			if tt.replace == nil {
+				mockV2.AssertNotCalled(t, "ReplaceManagedSecret", mock.Anything, mock.Anything, mock.Anything)
+			}
+			mockV2.AssertNotCalled(t, "CreateManagedSecret", mock.Anything, mock.Anything)
+			mockV2.AssertExpectations(t)
+		})
+	}
+}
+
+// TestManagedSecretResource_Update_ParseFailureAddsRefreshHint verifies that when the update is applied server-side but its response can't be used, the prior state is kept and the error tells the user how to reconcile it, for a metadata change and a value-only change.
+func TestManagedSecretResource_Update_ParseFailureAddsRefreshHint(t *testing.T) {
+	var decoded conjurapi.ManagedSecret
+	syntaxErr := json.Unmarshal([]byte("<html>"), &decoded)
+	typeErr := json.Unmarshal([]byte(`{"version":"x"}`), &decoded)
+	prior := managedSecretTestModel()
+	variants := []struct {
+		name    string
+		planned ManagedSecretResourceModel
+		valueWO types.String
+		replace *conjurapi.ManagedSecretUpdate
+	}{
+		{name: "ReplaceManagedSecret", planned: managedSecretUpdatePlanned(prior, func(m *ManagedSecretResourceModel) { m.MimeType = types.StringValue("application/json") }), valueWO: types.StringNull(), replace: &conjurapi.ManagedSecretUpdate{MimeType: "application/json", Annotations: map[string]string{"env": "prod"}}},
+		{name: "ReplaceManagedSecret value only", planned: managedSecretUpdatePlanned(prior, func(m *ManagedSecretResourceModel) { m.ValueWOVersion = types.Int32Value(2) }), valueWO: types.StringValue("new-secret"), replace: &conjurapi.ManagedSecretUpdate{Value: "new-secret", MimeType: "text/plain", Annotations: map[string]string{"env": "prod"}}},
+	}
+	tests := []struct {
+		name          string
+		updated       *conjurapi.ManagedSecret
+		updateErr     error
+		errorContains string
+	}{
+		{name: "response body is not JSON", updateErr: syntaxErr, errorContains: syntaxErr.Error()},
+		{name: "response body has the wrong JSON types", updateErr: typeErr, errorContains: typeErr.Error()},
+		{name: "nil response and nil error", errorContains: "the response is empty"},
+	}
+
+	for _, v := range variants {
+		for _, tt := range tests {
+			t.Run(v.name+"/"+tt.name, func(t *testing.T) {
+				mockV2 := mocks.NewMockClientV2(t)
+				managedSecretUpdateAPI(mockV2, v.replace, tt.updated, tt.updateErr)
+
+				resp := runManagedSecretUpdate(newTestManagedSecretResource(mockV2), prior, v.planned, v.valueWO)
+
+				assertDiagOutcome(t, resp.Diagnostics, true, `The update request for managed secret "my-safe/my-secret" succeeded`)
+				assertDiagContains(t, resp.Diagnostics, "terraform apply -refresh-only")
+				assertDiagContains(t, resp.Diagnostics, tt.errorContains)
+				for _, d := range resp.Diagnostics {
+					assert.NotContains(t, d.Summary()+d.Detail(), "new-secret", "the secret value must not leak into diagnostics")
+				}
+				assert.False(t, resp.State.Raw.IsNull(), "state must not be removed")
+				var got ManagedSecretResourceModel
+				require.False(t, resp.State.Get(context.Background(), &got).HasError())
+				assert.Equal(t, prior, got)
+				mockV2.AssertExpectations(t)
+			})
+		}
+	}
+}
+
+// TestManagedSecretResource_Update_ApplyRevalidates verifies that values invalid at apply time are rejected before any API call (the rules themselves are covered by the ValidateConfig tests).
+func TestManagedSecretResource_Update_ApplyRevalidates(t *testing.T) {
+	prior := managedSecretTestModel()
+	tests := []struct {
+		name          string
+		planned       ManagedSecretResourceModel
+		valueWO       types.String
+		errorContains string
+	}{
+		{name: "blank value_wo in the config with a bumped version", planned: managedSecretUpdatePlanned(prior, func(m *ManagedSecretResourceModel) { m.ValueWOVersion = types.Int32Value(2) }), valueWO: types.StringValue("   "), errorContains: "Secret value cannot be empty."},
+		{name: "blank annotation key in the plan", planned: managedSecretUpdatePlanned(prior, func(m *ManagedSecretResourceModel) { m.Annotations = testAnnotations("   ", "x") }), valueWO: types.StringNull(), errorContains: "Secret annotations key cannot be empty."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+
+			resp := runManagedSecretUpdate(newTestManagedSecretResource(mockV2), prior, tt.planned, tt.valueWO)
+
+			assertDiagOutcome(t, resp.Diagnostics, true, tt.errorContains)
+			assert.False(t, resp.State.Raw.IsNull(), "state must not be removed")
+			var got ManagedSecretResourceModel
+			require.False(t, resp.State.Get(context.Background(), &got).HasError())
+			assert.Equal(t, prior, got)
+			mockV2.AssertNotCalled(t, "ReplaceManagedSecret", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+// TestManagedSecretResource_Delete verifies that Delete calls DeleteSecret("managed", ...) once without any pre-check, and the delete error diagnostics.
+func TestManagedSecretResource_Delete(t *testing.T) {
+	notFound := &response.ConjurError{Code: http.StatusNotFound, Message: "404 Not Found"}
+	forbidden := &response.ConjurError{Code: http.StatusForbidden, Message: "Forbidden"}
+	internal := &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}
+	tests := []struct {
+		name            string
+		deleteErr       error
+		expectError     bool
+		errorContains   string
+		warningContains string
+	}{
+		{name: "secret is deleted"},
+		{name: "delete 404 (race) is a warning", deleteErr: notFound, warningContains: "Managed Secret Not Found"},
+		{name: "delete wrapped 404", deleteErr: fmt.Errorf("deleting secret: %w", notFound), warningContains: "Managed Secret Not Found"},
+		{name: "delete 403", deleteErr: forbidden, expectError: true, errorContains: "Unable to delete managed secret, got error: status 403: Forbidden"},
+		{name: "delete 500", deleteErr: internal, expectError: true, errorContains: "Unable to delete managed secret, got error: status 500: Internal Server Error"},
+		{name: "delete generic error", deleteErr: fmt.Errorf("boom"), expectError: true, errorContains: "Unable to delete managed secret, got error: boom"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+			mockV2.On("DeleteSecret", "managed", "my-safe", "my-secret").Return(tt.deleteErr).Once()
+
+			resp := runManagedSecretDelete(newTestManagedSecretResource(mockV2), managedSecretTestModel())
+
+			assertDiagOutcome(t, resp.Diagnostics, tt.expectError, tt.errorContains)
+			if tt.expectError {
+				assert.Len(t, resp.Diagnostics.Errors(), 1)
+				assert.Empty(t, resp.Diagnostics.Warnings())
+			} else if tt.warningContains != "" {
+				assertWarningContains(t, resp.Diagnostics, tt.warningContains)
+				assert.Len(t, resp.Diagnostics.Warnings(), 1)
+			} else {
+				assert.Empty(t, resp.Diagnostics)
+			}
+			mockV2.AssertNotCalled(t, "GetManagedSecretMetadata", mock.Anything, mock.Anything)
+			mockV2.AssertExpectations(t)
+		})
+	}
+}
+
+// TestManagedSecretResource_ImportState verifies that the import ID is split on the last slash, and that invalid IDs are rejected without touching the state or leaking control characters.
+func TestManagedSecretResource_ImportState(t *testing.T) {
+	tests := []struct {
+		name         string
+		id           string
+		wantSafeName string
+		wantName     string
+		expectError  bool
+	}{
+		{name: "simple", id: "my-safe/my-secret", wantSafeName: "my-safe", wantName: "my-secret"},
+		{name: "nested safe", id: "team/app/my-secret", wantSafeName: "team/app", wantName: "my-secret"},
+		{name: "single-character names", id: "a/b", wantSafeName: "a", wantName: "b"},
+		{name: "dashes, underscores and digits", id: "my-safe_1/my_secret-2", wantSafeName: "my-safe_1", wantName: "my_secret-2"},
+		{name: "starts with digits and dashes", id: "1-safe/-2secret", wantSafeName: "1-safe", wantName: "-2secret"},
+		{name: "no slash", id: "my-secret", expectError: true},
+		{name: "empty", id: "", expectError: true},
+		{name: "leading slash only", id: "/my-secret", expectError: true},
+		{name: "trailing slash", id: "my-safe/", expectError: true},
+		{name: "only a slash", id: "/", expectError: true},
+		{name: "control and bidi characters", id: "bad\x1b[2J\u202eid", expectError: true},
+		{name: "control and bidi characters with trailing slash", id: "bad\x1b[2J\u202e/", expectError: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			r := &ManagedSecretResource{}
+			req := resource.ImportStateRequest{ID: tt.id}
+			resp := &resource.ImportStateResponse{State: tfsdk.State{Raw: tftypes.NewValue(getManagedSecretTestSchema().Type().TerraformType(ctx), nil), Schema: getManagedSecretTestSchema()}}
+
+			r.ImportState(ctx, req, resp)
+
+			assertDiagOutcome(t, resp.Diagnostics, tt.expectError, "Invalid import ID")
+			if tt.expectError {
+				assert.True(t, resp.State.Raw.IsNull(), "state must not be set for a rejected import ID")
+				for _, d := range resp.Diagnostics {
+					text := d.Summary() + d.Detail()
+					assert.False(t, hasControlChars(text), "diagnostic contains control characters: %q", text)
+				}
+				return
+			}
+			assert.Empty(t, resp.Diagnostics)
+			var got ManagedSecretResourceModel
+			require.False(t, resp.State.Get(ctx, &got).HasError())
+			assert.Equal(t, tt.id, got.Id.ValueString())
+			assert.Equal(t, tt.wantSafeName, got.SafeName.ValueString())
+			assert.Equal(t, tt.wantName, got.Name.ValueString())
+			assert.True(t, got.MimeType.IsNull())
+			assert.True(t, got.ValueWO.IsNull())
+			assert.True(t, got.ValueWOVersion.IsNull())
+			assert.True(t, got.Annotations.IsNull())
+			assert.True(t, got.Version.IsNull())
+			assert.True(t, got.CreatedAt.IsNull())
+			assert.True(t, got.LastUpdated.IsNull())
+			assert.True(t, got.Replicated.IsNull())
+		})
+	}
+}
+
+// TestManagedSecretResource_NilClient verifies that every CRUD operation without a configured client only warns and makes no API call.
+func TestManagedSecretResource_NilClient(t *testing.T) {
+	changed := managedSecretTestModel()
+	changed.Annotations = testAnnotations("env", "dev")
+	tests := []struct {
+		name string
+		run  func(*ManagedSecretResource) diag.Diagnostics
+	}{
+		{name: "create", run: func(r *ManagedSecretResource) diag.Diagnostics {
+			return runManagedSecretCreate(r, managedSecretPlannedCreateModel(), types.StringValue("secret")).Diagnostics
+		}},
+		{name: "read", run: func(r *ManagedSecretResource) diag.Diagnostics {
+			return runManagedSecretRead(r, managedSecretTestModel()).Diagnostics
+		}},
+		{name: "update", run: func(r *ManagedSecretResource) diag.Diagnostics {
+			return runManagedSecretUpdate(r, managedSecretTestModel(), changed, types.StringNull()).Diagnostics
+		}},
+		{name: "delete", run: func(r *ManagedSecretResource) diag.Diagnostics {
+			return runManagedSecretDelete(r, managedSecretTestModel()).Diagnostics
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			diags := tt.run(&ManagedSecretResource{})
+			assert.False(t, diags.HasError(), "expected no error diagnostics, got: %v", diags.Errors())
+			assertWarningContains(t, diags, "Provider client not configured")
+			assert.Len(t, diags.Warnings(), 1)
+		})
+	}
+}
+
+// TestManagedSecretResource_ErrorDetailIsSanitized verifies that server-supplied text placed into diagnostics is stripped of control and bidi characters and truncated.
+func TestManagedSecretResource_ErrorDetailIsSanitized(t *testing.T) {
+	serverErr := &response.ConjurError{Code: http.StatusInternalServerError, Message: "boom\x1b[31m\r\n\u202edcba" + strings.Repeat("x", 1024)}
+	sanitized := "status 500: boom [31m   dcba"
+	changed := managedSecretTestModel()
+	changed.Annotations = testAnnotations("env", "dev")
+	tests := []struct {
+		name           string
+		setupMock      func(*mocks.MockClientV2)
+		run            func(*ManagedSecretResource) diag.Diagnostics
+		detailContains []string
+	}{
+		{
+			name: "create API error",
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("CreateManagedSecret", "my-safe", mock.Anything).Return(nil, serverErr)
+			},
+			run: func(r *ManagedSecretResource) diag.Diagnostics {
+				return runManagedSecretCreate(r, managedSecretPlannedCreateModel(), types.StringValue("secret")).Diagnostics
+			},
+			detailContains: []string{"Unable to create managed secret, got error: " + sanitized, "... (truncated)"},
+		},
+		{
+			name: "read API error",
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("GetManagedSecretMetadata", "my-safe", "my-secret").Return(nil, serverErr)
+			},
+			run: func(r *ManagedSecretResource) diag.Diagnostics {
+				return runManagedSecretRead(r, managedSecretTestModel()).Diagnostics
+			},
+			detailContains: []string{"Unable to read managed secret, got error: " + sanitized, "... (truncated)"},
+		},
+		{
+			name: "update API error",
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("ReplaceManagedSecret", "my-safe", "my-secret", mock.Anything).Return(nil, serverErr)
+			},
+			run: func(r *ManagedSecretResource) diag.Diagnostics {
+				return runManagedSecretUpdate(r, managedSecretTestModel(), changed, types.StringNull()).Diagnostics
+			},
+			detailContains: []string{"Unable to update managed secret, got error: " + sanitized, "... (truncated)"},
+		},
+		{
+			name:      "delete API error",
+			setupMock: func(m *mocks.MockClientV2) { m.On("DeleteSecret", "managed", "my-safe", "my-secret").Return(serverErr) },
+			run: func(r *ManagedSecretResource) diag.Diagnostics {
+				return runManagedSecretDelete(r, managedSecretTestModel()).Diagnostics
+			},
+			detailContains: []string{"Unable to delete managed secret, got error: " + sanitized, "... (truncated)"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+			tt.setupMock(mockV2)
+
+			diags := tt.run(newTestManagedSecretResource(mockV2))
+
+			require.Len(t, diags.Errors(), 1)
+			detail := diags.Errors()[0].Detail()
+			assert.False(t, hasControlChars(detail), "detail contains control characters: %q", detail)
+			for _, s := range tt.detailContains {
+				assert.Contains(t, detail, s)
+			}
+			mockV2.AssertExpectations(t)
+		})
 	}
 }
