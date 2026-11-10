@@ -1,0 +1,1 @@
+terraform import conjur_managed_secret.my_secret my-managed-safe/my-secret

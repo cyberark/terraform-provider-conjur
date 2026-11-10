@@ -106,6 +106,18 @@ function main() {
       test_resource_crud "tests/resources/safe" "safe" "id" "static/$TF_VAR_conjur_safe_name"
       test_results+=("Safe|$?")
       TERRAFORM_EXEC_ENV=()
+
+      # The managed secret's safe lives at data/<type>/<name>, outside the data/terraform branch the CI host owns, so
+      # like the Safe test this one runs as the tenant admin via an injected token.
+      echo ">> Running Managed Secret CRUD test"
+      TERRAFORM_EXEC_ENV=(--env "CONJUR_AUTHN_TOKEN=$ISSUER_ADMIN_AUTHN_TOKEN")
+      EXPECTED_UPDATE_ADDRESS="conjur_managed_secret.imported"
+      EXPECTED_UPDATE_ACTIONS='["update"]'
+      test_resource_crud "tests/resources/managed_secret" "managed_secret" "id" "$TF_VAR_conjur_managed_safe_name/$TF_VAR_conjur_managed_secret_name" "conjur_safe.safe=managed/$TF_VAR_conjur_managed_safe_name" "conjur_managed_secret"
+      test_results+=("ManagedSecret|$?")
+      EXPECTED_UPDATE_ADDRESS=""
+      EXPECTED_UPDATE_ACTIONS=""
+      TERRAFORM_EXEC_ENV=()
     fi
 
     if [[ -n "$SWA_ONLY" ]]; then
@@ -169,6 +181,17 @@ function test_resource_crud() {
     return 1
   fi
   echo "Created ${resource_name} with ID: $resource_id"
+
+  # For managed secret resource, ensure the write-only value was not stored in the created state
+  if [[ "$resource_name" == "managed_secret" ]]; then
+    echo "Verifying write-only attribute is not stored in the created state"
+    created_value_wo=$(terraform_exec "cd $test_dir/create && \
+      jq -r '[.resources[] | select(.type == \"conjur_managed_secret\") | .instances[].attributes.value_wo // empty] | join(\",\")' terraform.tfstate")
+    if [[ -n "$created_value_wo" ]]; then
+      echo "FAILED: value_wo should not be stored in state (write-only attribute) for created ${resource_name} resources, but it was found"
+      return 1
+    fi
+  fi
 
 
   # Step 2: Import the Resource
@@ -252,6 +275,34 @@ function test_resource_crud() {
         return 1
       fi
     fi
+
+    # For managed secret resource, also import the resource without a mime type, and ensure the secret value was not stored in the state
+    if [[ "$resource_name" == "managed_secret" ]]; then
+      echo "Step 2: Importing ${resource_name} resource imported_nomime"
+      if ! terraform_exec "cd $test_dir/update && \
+        terraform import conjur_${resource_name}.imported_nomime $import_id-nomime"; then
+        echo "FAILED: ${resource_name} imported_nomime import command failed"
+        return 1
+      fi
+
+      echo "Verifying write-only attribute is not stored in state"
+      for imported_name in imported imported_nomime; do
+        value_wo_in_state=$(terraform_exec "cd $test_dir/update && \
+          jq -r '.resources[] | select(.type == \"conjur_managed_secret\" and .name == \"$imported_name\") | .instances[0].attributes.value_wo // \"null\"' terraform.tfstate")
+        if [[ "$value_wo_in_state" != "null" && "$value_wo_in_state" != "" ]]; then
+          echo "FAILED: value_wo should not be stored in state (write-only attribute), but found value_wo='$value_wo_in_state' for $imported_name"
+          return 1
+        fi
+
+        # Verify name exists as a sanity check that import succeeded and the above check is valid
+        name=$(terraform_exec "cd $test_dir/update && \
+          jq -r '.resources[] | select(.type == \"conjur_managed_secret\" and .name == \"$imported_name\") | .instances[0].attributes.name // \"null\"' terraform.tfstate")
+        if [[ "$name" == "null" || "$name" == "" ]]; then
+          echo "FAILED: name should be present in state for imported $resource_name resource $imported_name"
+          return 1
+        fi
+      done
+    fi
   fi
 
   # Step 3: Update the Resource
@@ -327,6 +378,8 @@ function generate_random_values() {
   export TF_VAR_conjur_server_name="tf-srv-$rand_suffix"
   export TF_VAR_conjur_node_group_name="tf-ng-$rand_suffix"
   export TF_VAR_conjur_safe_name="tf-safe-$rand_suffix"
+  export TF_VAR_conjur_managed_safe_name="tf-msafe-$rand_suffix"
+  export TF_VAR_conjur_managed_secret_name="tf-msecret-$rand_suffix"
 }
 
 function cleanup_terraform() {
