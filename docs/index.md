@@ -18,6 +18,7 @@ The provider can also manage the following Secrets Manager resources:
 - [conjur_secret](docs/resources/secret.md) (SaaS only)
 - [conjur_safe](docs/resources/safe.md) (SaaS only)
 - [conjur_managed_secret](docs/resources/managed_secret.md) (SaaS only)
+- [conjur_dynamic_secret](docs/resources/dynamic_secret.md) (SaaS only)
 - [conjur_membership](docs/resources/membership.md)
 - [conjur_permission](docs/resources/permission.md)
 - [conjur_issuer](docs/resources/issuer.md) (SaaS and Self-Hosted only)

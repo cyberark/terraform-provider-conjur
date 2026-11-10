@@ -20,7 +20,7 @@ Changing `name` or `type` forces Terraform to replace the safe: the existing saf
 
 Creating a safe that already exists in Secrets Manager fails. To manage an existing safe with Terraform, [import](#import) it instead.
 
-Secrets in `managed` safes are managed with the [`conjur_managed_secret`](managed_secret.md) resource.
+Secrets in `managed` safes are managed with the [`conjur_managed_secret`](managed_secret.md) resource, and secrets in `dynamic` safes with the [`conjur_dynamic_secret`](dynamic_secret.md) resource.
 
 ## Deleting a Safe
 
