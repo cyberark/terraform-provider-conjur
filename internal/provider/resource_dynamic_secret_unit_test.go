@@ -139,6 +139,38 @@ func runDynamicSecretRead(r *DynamicSecretResource, data DynamicSecretResourceMo
 	return runResourceRead(r, getDynamicSecretTestSchema(), &data)
 }
 
+func runDynamicSecretUpdate(r *DynamicSecretResource, prior, planned DynamicSecretResourceModel) *resource.UpdateResponse {
+	req := resource.UpdateRequest{Plan: dynamicSecretPlan(planned), State: newStateWithSchema(getDynamicSecretTestSchema()), Config: dynamicSecretConfig(planned)}
+	req.State.Set(context.Background(), &prior)
+	resp := &resource.UpdateResponse{State: tfsdk.State{Raw: req.State.Raw.Copy(), Schema: getDynamicSecretTestSchema()}}
+	r.Update(context.Background(), req, resp)
+	return resp
+}
+
+func runDynamicSecretDelete(r *DynamicSecretResource, data DynamicSecretResourceModel) *resource.DeleteResponse {
+	return runResourceDelete(r, getDynamicSecretTestSchema(), &data)
+}
+
+// dynamicSecretUpdatePlanned builds the model Terraform plans for an update of prior: id and created_at are carried over from the state by UseStateForUnknown, and change is applied on top.
+func dynamicSecretUpdatePlanned(prior DynamicSecretResourceModel, change func(*DynamicSecretResourceModel)) DynamicSecretResourceModel {
+	data := prior
+	if change != nil {
+		change(&data)
+	}
+	return data
+}
+
+// dynamicSecretUpdateMatches compares update payloads, treating nil and empty maps as equal, as both are omitted from the request body.
+func dynamicSecretUpdateMatches(got, want conjurapi.DynamicSecretUpdate) bool {
+	if len(got.Annotations) == 0 && len(want.Annotations) == 0 {
+		got.Annotations, want.Annotations = nil, nil
+	}
+	if len(got.MethodParams) == 0 && len(want.MethodParams) == 0 {
+		got.MethodParams, want.MethodParams = nil, nil
+	}
+	return reflect.DeepEqual(got, want)
+}
+
 // dynamicSecretCreateMatches compares create payloads, treating nil and empty maps as equal.
 func dynamicSecretCreateMatches(got, want conjurapi.DynamicSecretCreate) bool {
 	if len(got.Annotations) == 0 && len(want.Annotations) == 0 {
@@ -794,6 +826,338 @@ func TestDynamicSecretResource_Read(t *testing.T) {
 				require.False(t, resp.State.Get(context.Background(), &got).HasError())
 				assert.Equal(t, *tt.expectedState, got)
 			}
+			mockV2.AssertExpectations(t)
+		})
+	}
+}
+
+// TestDynamicSecretResource_Update verifies that the PUT payload is built from the plan with every field, the state built from the response, and the error diagnostics.
+func TestDynamicSecretResource_Update(t *testing.T) {
+	str := types.StringValue
+	notFound := &response.ConjurError{Code: http.StatusNotFound, Message: "404 Not Found"}
+	forbidden := &response.ConjurError{Code: http.StatusForbidden, Message: "Forbidden"}
+	base := dynamicSecretTestModel()
+	fullParams := map[string]any{"region": "us-east-1", "inline_policy": dsPolicy}
+	fullPayload := conjurapi.DynamicSecretUpdate{Issuer: "my-issuer", TTL: 3600, Method: "federation-token", MethodParams: fullParams, Annotations: map[string]string{"env": "prod"}}
+	withPayload := func(change func(*conjurapi.DynamicSecretUpdate)) conjurapi.DynamicSecretUpdate {
+		p := fullPayload
+		change(&p)
+		return p
+	}
+	assumeParams := map[string]any{"role_arn": dsRoleArn, "region": "eu-west-1"}
+	assumeResponse := func(s *conjurapi.DynamicSecret) {
+		s.DynamicParams.Method, s.DynamicParams.MethodParams = "assume-role", assumeParams
+	}
+	ttlChanged := dynamicSecretUpdatePlanned(base, func(d *DynamicSecretResourceModel) { d.TTL = types.Int32Value(7200) })
+	issuerChanged := dynamicSecretUpdatePlanned(base, func(d *DynamicSecretResourceModel) { d.Issuer = str("other-issuer") })
+	switched := dynamicSecretUpdatePlanned(base, func(d *DynamicSecretResourceModel) {
+		d.Method = dsAssumeRoleMethod(str(dsRoleArn), str("eu-west-1"), types.StringNull())
+	})
+	cleared := dynamicSecretUpdatePlanned(base, func(d *DynamicSecretResourceModel) {
+		d.TTL, d.Annotations, d.Method = types.Int32Null(), testAnnotations(), dsFederationMethod(types.StringNull(), types.StringNull())
+	})
+	annotationsChanged := dynamicSecretUpdatePlanned(base, func(d *DynamicSecretResourceModel) { d.Annotations = testAnnotations("env", "dev", "team", "x") })
+	prettyPolicy := dynamicSecretUpdatePlanned(base, func(d *DynamicSecretResourceModel) {
+		d.Method = dsFederationMethod(str("us-east-1"), str(dsPrettyPolicy))
+	})
+	unchanged := dynamicSecretUpdatePlanned(base, nil)
+	expected := func(planned DynamicSecretResourceModel, change func(*DynamicSecretResourceModel)) DynamicSecretResourceModel {
+		planned.Id, planned.CreatedAt = str("my-safe/my-secret"), str("2026-01-02T03:04:05Z")
+		if change != nil {
+			change(&planned)
+		}
+		return planned
+	}
+	tests := []struct {
+		name          string
+		planned       DynamicSecretResourceModel
+		payload       conjurapi.DynamicSecretUpdate
+		result        *conjurapi.DynamicSecret
+		apiErr        error
+		errorContains []string
+		expectedState DynamicSecretResourceModel
+	}{
+		{name: "nothing changed: the full payload is still sent", planned: unchanged, payload: fullPayload, result: dynamicSecretServerResponse(), expectedState: base},
+		{name: "ttl changed", planned: ttlChanged, payload: withPayload(func(p *conjurapi.DynamicSecretUpdate) { p.TTL = 7200 }), result: dynamicSecretResponseWith(func(s *conjurapi.DynamicSecret) { s.DynamicParams.TTL = new(7200) }), expectedState: expected(ttlChanged, nil)},
+		{name: "issuer changed in place", planned: issuerChanged, payload: withPayload(func(p *conjurapi.DynamicSecretUpdate) { p.Issuer = "other-issuer" }), result: dynamicSecretResponseWith(func(s *conjurapi.DynamicSecret) { s.DynamicParams.Issuer = "other-issuer" }), expectedState: expected(issuerChanged, nil)},
+		{name: "method switched to assume-role", planned: switched, payload: withPayload(func(p *conjurapi.DynamicSecretUpdate) { p.Method, p.MethodParams = "assume-role", assumeParams }), result: dynamicSecretResponseWith(assumeResponse), expectedState: expected(switched, nil)},
+		{name: "ttl, annotations and params removed: omitted from the payload, null in the state", planned: cleared, payload: conjurapi.DynamicSecretUpdate{Issuer: "my-issuer", Method: "federation-token"}, result: dynamicSecretResponseWith(func(s *conjurapi.DynamicSecret) {
+			s.Annotations, s.DynamicParams.TTL, s.DynamicParams.MethodParams = nil, nil, nil
+		}), expectedState: expected(cleared, nil)},
+		{name: "annotations changed", planned: annotationsChanged, payload: withPayload(func(p *conjurapi.DynamicSecretUpdate) { p.Annotations = map[string]string{"env": "dev", "team": "x"} }), result: dynamicSecretResponseWith(func(s *conjurapi.DynamicSecret) { s.Annotations = map[string]string{"env": "dev", "team": "x"} }), expectedState: expected(annotationsChanged, nil)},
+		{name: "policy formatting from the plan is sent and kept", planned: prettyPolicy, payload: withPayload(func(p *conjurapi.DynamicSecretUpdate) {
+			p.MethodParams = map[string]any{"region": "us-east-1", "inline_policy": dsPrettyPolicy}
+		}), result: dynamicSecretServerResponse(), expectedState: expected(prettyPolicy, nil)},
+		{name: "generic API error", planned: ttlChanged, payload: withPayload(func(p *conjurapi.DynamicSecretUpdate) { p.TTL = 7200 }), apiErr: fmt.Errorf("boom"), errorContains: []string{"Unable to update dynamic secret, got error: boom"}},
+		{name: "404: error, no state removal", planned: ttlChanged, payload: withPayload(func(p *conjurapi.DynamicSecretUpdate) { p.TTL = 7200 }), apiErr: fmt.Errorf("replacing: %w", notFound), errorContains: []string{"Secret Not Found", "no longer exists in Secrets Manager", "terraform apply -refresh-only", `"my-safe/my-secret"`}},
+		{name: "forbidden", planned: ttlChanged, payload: withPayload(func(p *conjurapi.DynamicSecretUpdate) { p.TTL = 7200 }), apiErr: forbidden, errorContains: []string{"Unable to update dynamic secret", "status 403: Forbidden"}},
+		{name: "SDK SaaS gate", planned: ttlChanged, payload: withPayload(func(p *conjurapi.DynamicSecretUpdate) { p.TTL = 7200 }), apiErr: &contract.FeatureNotSupportedError{FeatureName: string(contract.CapabilitySafesV2), Platform: "Idira Secrets Manager/Conjur OSS"}, errorContains: []string{"Unable to update dynamic secret", "is not supported in"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+			mockV2.On("ReplaceDynamicSecret", "my-safe", "my-secret", mock.MatchedBy(func(u conjurapi.DynamicSecretUpdate) bool { return dynamicSecretUpdateMatches(u, tt.payload) })).Return(tt.result, tt.apiErr).Once()
+
+			resp := runDynamicSecretUpdate(newTestDynamicSecretResource(mockV2), base, tt.planned)
+
+			assertDiagOutcome(t, resp.Diagnostics, len(tt.errorContains) > 0, "")
+			for _, s := range tt.errorContains {
+				assertDiagContains(t, resp.Diagnostics, s)
+			}
+			assert.Empty(t, resp.Diagnostics.Warnings())
+			assert.False(t, resp.State.Raw.IsNull(), "state must not be removed")
+			var got DynamicSecretResourceModel
+			require.False(t, resp.State.Get(context.Background(), &got).HasError())
+			if len(tt.errorContains) > 0 {
+				assert.Equal(t, base, got, "state must be left untouched on error")
+			} else {
+				assert.Equal(t, tt.expectedState, got)
+			}
+			mockV2.AssertNotCalled(t, "CreateDynamicSecret", mock.Anything, mock.Anything)
+			mockV2.AssertExpectations(t)
+		})
+	}
+}
+
+// TestDynamicSecretResource_Update_ParseFailureAddsRefreshHint verifies that when the update is applied server-side but its response can't be used, the prior state is kept and the error tells the user how to reconcile it.
+func TestDynamicSecretResource_Update_ParseFailureAddsRefreshHint(t *testing.T) {
+	var decoded conjurapi.DynamicSecret
+	syntaxErr := json.Unmarshal([]byte("<html>"), &decoded)
+	typeErr := json.Unmarshal([]byte(`{"name":5}`), &decoded)
+	prior := dynamicSecretTestModel()
+	planned := dynamicSecretUpdatePlanned(prior, func(d *DynamicSecretResourceModel) { d.TTL = types.Int32Value(7200) })
+	tests := []struct {
+		name          string
+		updated       *conjurapi.DynamicSecret
+		updateErr     error
+		errorContains string
+	}{
+		{name: "response body is not JSON", updateErr: syntaxErr, errorContains: syntaxErr.Error()},
+		{name: "response body has the wrong JSON types", updateErr: typeErr, errorContains: typeErr.Error()},
+		{name: "nil response and nil error", errorContains: "the response is empty"},
+		{name: "response with an unknown method", updated: dynamicSecretResponseWith(func(s *conjurapi.DynamicSecret) { s.DynamicParams.Method = "future-method" }), errorContains: "unsupported dynamic secret method"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+			mockV2.On("ReplaceDynamicSecret", "my-safe", "my-secret", mock.Anything).Return(tt.updated, tt.updateErr).Once()
+
+			resp := runDynamicSecretUpdate(newTestDynamicSecretResource(mockV2), prior, planned)
+
+			assertDiagOutcome(t, resp.Diagnostics, true, `The update request for dynamic secret "my-safe/my-secret" succeeded`)
+			assertDiagContains(t, resp.Diagnostics, "terraform apply -refresh-only")
+			assertDiagContains(t, resp.Diagnostics, tt.errorContains)
+			assert.False(t, resp.State.Raw.IsNull(), "state must not be removed")
+			var got DynamicSecretResourceModel
+			require.False(t, resp.State.Get(context.Background(), &got).HasError())
+			assert.Equal(t, prior, got)
+			mockV2.AssertExpectations(t)
+		})
+	}
+}
+
+// TestDynamicSecretResource_Update_ApplyRevalidates verifies that values invalid at apply time are rejected before any API call.
+func TestDynamicSecretResource_Update_ApplyRevalidates(t *testing.T) {
+	str := types.StringValue
+	prior := dynamicSecretTestModel()
+	tests := []struct {
+		name          string
+		planned       DynamicSecretResourceModel
+		errorContains string
+	}{
+		{name: "blank issuer", planned: dynamicSecretUpdatePlanned(prior, func(d *DynamicSecretResourceModel) { d.Issuer = str("  ") }), errorContains: "Issuer cannot be empty."},
+		{name: "zero ttl", planned: dynamicSecretUpdatePlanned(prior, func(d *DynamicSecretResourceModel) { d.TTL = types.Int32Value(0) }), errorContains: "TTL must be between"},
+		{name: "invalid JSON policy", planned: dynamicSecretUpdatePlanned(prior, func(d *DynamicSecretResourceModel) { d.Method = dsFederationMethod(str("us-east-1"), str("nope")) }), errorContains: "must be a valid JSON document"},
+		{name: "blank annotation key", planned: dynamicSecretUpdatePlanned(prior, func(d *DynamicSecretResourceModel) { d.Annotations = testAnnotations("  ", "x") }), errorContains: "Secret annotations key cannot be empty."},
+		{name: "no method block", planned: dynamicSecretUpdatePlanned(prior, func(d *DynamicSecretResourceModel) {
+			d.Method = dsMethodWith(types.ObjectNull(awsFederationTokenAttrTypes), types.ObjectNull(awsAssumeRoleAttrTypes))
+		}), errorContains: "Exactly one method block"},
+		{name: "both method blocks", planned: dynamicSecretUpdatePlanned(prior, func(d *DynamicSecretResourceModel) {
+			d.Method = dsMethodWith(types.ObjectValueMust(awsFederationTokenAttrTypes, map[string]attr.Value{"region": str("us-east-1"), "inline_policy": types.StringNull()}), types.ObjectValueMust(awsAssumeRoleAttrTypes, map[string]attr.Value{"role_arn": str(dsRoleArn), "region": types.StringNull(), "inline_policy": types.StringNull()}))
+		}), errorContains: "bug in the provider"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+
+			resp := runDynamicSecretUpdate(newTestDynamicSecretResource(mockV2), prior, tt.planned)
+
+			assertDiagOutcome(t, resp.Diagnostics, true, tt.errorContains)
+			assert.False(t, resp.State.Raw.IsNull(), "state must not be removed")
+			var got DynamicSecretResourceModel
+			require.False(t, resp.State.Get(context.Background(), &got).HasError())
+			assert.Equal(t, prior, got)
+			mockV2.AssertNotCalled(t, "ReplaceDynamicSecret", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+// TestDynamicSecretResource_Delete verifies that Delete calls DeleteSecret("dynamic", ...) once without any pre-check, and the delete error diagnostics.
+func TestDynamicSecretResource_Delete(t *testing.T) {
+	notFound := &response.ConjurError{Code: http.StatusNotFound, Message: "404 Not Found"}
+	forbidden := &response.ConjurError{Code: http.StatusForbidden, Message: "Forbidden"}
+	internal := &response.ConjurError{Code: http.StatusInternalServerError, Message: "Internal Server Error"}
+	tests := []struct {
+		name            string
+		deleteErr       error
+		errorContains   string
+		warningContains string
+	}{
+		{name: "secret is deleted"},
+		{name: "delete 404 (race) is a warning", deleteErr: notFound, warningContains: "Dynamic Secret Not Found"},
+		{name: "delete wrapped 404", deleteErr: fmt.Errorf("deleting secret: %w", notFound), warningContains: "Dynamic Secret Not Found"},
+		{name: "delete 403", deleteErr: forbidden, errorContains: "Unable to delete dynamic secret, got error: status 403: Forbidden"},
+		{name: "delete 500", deleteErr: internal, errorContains: "Unable to delete dynamic secret, got error: status 500: Internal Server Error"},
+		{name: "delete generic error", deleteErr: fmt.Errorf("boom"), errorContains: "Unable to delete dynamic secret, got error: boom"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+			mockV2.On("DeleteSecret", "dynamic", "my-safe", "my-secret").Return(tt.deleteErr).Once()
+
+			resp := runDynamicSecretDelete(newTestDynamicSecretResource(mockV2), dynamicSecretTestModel())
+
+			assertDiagOutcome(t, resp.Diagnostics, tt.errorContains != "", tt.errorContains)
+			if tt.errorContains != "" {
+				assert.Len(t, resp.Diagnostics.Errors(), 1)
+				assert.Empty(t, resp.Diagnostics.Warnings())
+			} else if tt.warningContains != "" {
+				assertWarningContains(t, resp.Diagnostics, tt.warningContains)
+				assert.Len(t, resp.Diagnostics.Warnings(), 1)
+			} else {
+				assert.Empty(t, resp.Diagnostics)
+			}
+			mockV2.AssertNotCalled(t, "GetDynamicSecretMetadata", mock.Anything, mock.Anything)
+			mockV2.AssertExpectations(t)
+		})
+	}
+}
+
+// TestDynamicSecretResource_ImportState verifies that the import ID is split on the last slash, and that invalid IDs are rejected without touching the state or leaking control characters.
+func TestDynamicSecretResource_ImportState(t *testing.T) {
+	tests := []struct {
+		name         string
+		id           string
+		wantSafeName string
+		wantName     string
+		expectError  bool
+	}{
+		{name: "simple", id: "my-safe/my-secret", wantSafeName: "my-safe", wantName: "my-secret"},
+		{name: "nested safe", id: "team/app/my-secret", wantSafeName: "team/app", wantName: "my-secret"},
+		{name: "single-character names", id: "a/b", wantSafeName: "a", wantName: "b"},
+		{name: "no slash", id: "my-secret", expectError: true},
+		{name: "empty", id: "", expectError: true},
+		{name: "leading slash only", id: "/my-secret", expectError: true},
+		{name: "trailing slash", id: "my-safe/", expectError: true},
+		{name: "only a slash", id: "/", expectError: true},
+		{name: "control and bidi characters", id: "bad\x1b[2J\u202eid", expectError: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			r := &DynamicSecretResource{}
+			req := resource.ImportStateRequest{ID: tt.id}
+			resp := &resource.ImportStateResponse{State: tfsdk.State{Raw: tftypes.NewValue(getDynamicSecretTestSchema().Type().TerraformType(ctx), nil), Schema: getDynamicSecretTestSchema()}}
+
+			r.ImportState(ctx, req, resp)
+
+			assertDiagOutcome(t, resp.Diagnostics, tt.expectError, "Invalid import ID")
+			if tt.expectError {
+				assert.True(t, resp.State.Raw.IsNull(), "state must not be set for a rejected import ID")
+				for _, d := range resp.Diagnostics {
+					assert.False(t, hasControlChars(d.Summary()+d.Detail()), "diagnostic contains control characters: %q", d.Summary()+d.Detail())
+				}
+				return
+			}
+			assert.Empty(t, resp.Diagnostics)
+			var got DynamicSecretResourceModel
+			require.False(t, resp.State.Get(ctx, &got).HasError())
+			assert.Equal(t, tt.id, got.Id.ValueString())
+			assert.Equal(t, tt.wantSafeName, got.SafeName.ValueString())
+			assert.Equal(t, tt.wantName, got.Name.ValueString())
+			assert.True(t, got.Issuer.IsNull())
+			assert.True(t, got.TTL.IsNull())
+			assert.True(t, got.Annotations.IsNull())
+			assert.True(t, got.Method.IsNull())
+			assert.True(t, got.CreatedAt.IsNull())
+		})
+	}
+}
+
+// TestDynamicSecretResource_NilClient verifies that every CRUD operation without a configured client only warns and makes no API call.
+func TestDynamicSecretResource_NilClient(t *testing.T) {
+	changed := dynamicSecretUpdatePlanned(dynamicSecretTestModel(), func(d *DynamicSecretResourceModel) { d.TTL = types.Int32Value(7200) })
+	tests := []struct {
+		name string
+		run  func(*DynamicSecretResource) diag.Diagnostics
+	}{
+		{name: "create", run: func(r *DynamicSecretResource) diag.Diagnostics {
+			return runDynamicSecretCreate(r, dynamicSecretPlannedCreateModel()).Diagnostics
+		}},
+		{name: "read", run: func(r *DynamicSecretResource) diag.Diagnostics {
+			return runDynamicSecretRead(r, dynamicSecretTestModel()).Diagnostics
+		}},
+		{name: "update", run: func(r *DynamicSecretResource) diag.Diagnostics {
+			return runDynamicSecretUpdate(r, dynamicSecretTestModel(), changed).Diagnostics
+		}},
+		{name: "delete", run: func(r *DynamicSecretResource) diag.Diagnostics {
+			return runDynamicSecretDelete(r, dynamicSecretTestModel()).Diagnostics
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			diags := tt.run(&DynamicSecretResource{})
+			assert.False(t, diags.HasError(), "expected no error diagnostics, got: %v", diags.Errors())
+			assertWarningContains(t, diags, "Provider client not configured")
+			assert.Len(t, diags.Warnings(), 1)
+		})
+	}
+}
+
+// TestDynamicSecretResource_ErrorDetailIsSanitized verifies that server-supplied text placed into diagnostics is stripped of control and bidi characters.
+func TestDynamicSecretResource_ErrorDetailIsSanitized(t *testing.T) {
+	serverErr := &response.ConjurError{Code: http.StatusInternalServerError, Message: "boom\x1b[31m\r\n\u202edcba"}
+	tests := []struct {
+		name      string
+		setupMock func(*mocks.MockClientV2)
+		run       func(*DynamicSecretResource) diag.Diagnostics
+	}{
+		{name: "create API error", setupMock: func(m *mocks.MockClientV2) {
+			m.On("CreateDynamicSecret", "my-safe", mock.Anything).Return(nil, serverErr)
+		}, run: func(r *DynamicSecretResource) diag.Diagnostics {
+			return runDynamicSecretCreate(r, dynamicSecretPlannedCreateModel()).Diagnostics
+		}},
+		{name: "read API error", setupMock: func(m *mocks.MockClientV2) {
+			m.On("GetDynamicSecretMetadata", "my-safe", "my-secret").Return(nil, serverErr)
+		}, run: func(r *DynamicSecretResource) diag.Diagnostics {
+			return runDynamicSecretRead(r, dynamicSecretTestModel()).Diagnostics
+		}},
+		{name: "delete API error", setupMock: func(m *mocks.MockClientV2) { m.On("DeleteSecret", "dynamic", "my-safe", "my-secret").Return(serverErr) }, run: func(r *DynamicSecretResource) diag.Diagnostics {
+			return runDynamicSecretDelete(r, dynamicSecretTestModel()).Diagnostics
+		}},
+		{name: "read response with a hostile unknown method", setupMock: func(m *mocks.MockClientV2) {
+			m.On("GetDynamicSecretMetadata", "my-safe", "my-secret").Return(dynamicSecretResponseWith(func(s *conjurapi.DynamicSecret) { s.DynamicParams.Method = "evil\u202e\x1b[2J\nmethod" }), nil)
+		}, run: func(r *DynamicSecretResource) diag.Diagnostics {
+			return runDynamicSecretRead(r, dynamicSecretTestModel()).Diagnostics
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockV2 := mocks.NewMockClientV2(t)
+			tt.setupMock(mockV2)
+
+			diags := tt.run(newTestDynamicSecretResource(mockV2))
+
+			require.Len(t, diags.Errors(), 1)
+			detail := diags.Errors()[0].Detail()
+			assert.False(t, hasControlChars(detail), "detail contains control characters: %q", detail)
 			mockV2.AssertExpectations(t)
 		})
 	}
