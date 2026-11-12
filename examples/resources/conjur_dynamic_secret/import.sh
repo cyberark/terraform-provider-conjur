@@ -1,0 +1,1 @@
+terraform import conjur_dynamic_secret.federation_token my-dynamic-safe/my-federation-token-secret

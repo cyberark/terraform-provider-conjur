@@ -49,6 +49,9 @@ services:
       TF_VAR_conjur_safe_name:
       TF_VAR_conjur_managed_safe_name:
       TF_VAR_conjur_managed_secret_name:
+      TF_VAR_conjur_dynamic_safe_name:
+      TF_VAR_conjur_dynamic_secret_name:
+      TF_VAR_conjur_dynamic_issuer_name:
       GCP_TOKEN: "${GCP_TOKEN:-}"
     working_dir: /src
     volumes:

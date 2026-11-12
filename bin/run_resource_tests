@@ -118,6 +118,19 @@ function main() {
       EXPECTED_UPDATE_ADDRESS=""
       EXPECTED_UPDATE_ACTIONS=""
       TERRAFORM_EXEC_ENV=()
+
+      # The dynamic secret's safe lives at data/dynamic/<name>, outside the data/terraform branch the CI host owns, and its
+      # issuer needs Secrets Manager admin on Cloud, so like the Safe test this one runs as the tenant admin via an injected
+      # token.
+      echo ">> Running Dynamic Secret CRUD test"
+      TERRAFORM_EXEC_ENV=(--env "CONJUR_AUTHN_TOKEN=$ISSUER_ADMIN_AUTHN_TOKEN")
+      EXPECTED_UPDATE_ADDRESS="conjur_dynamic_secret.imported"
+      EXPECTED_UPDATE_ACTIONS='["update"]'
+      test_resource_crud "tests/resources/dynamic_secret" "dynamic_secret" "id" "$TF_VAR_conjur_dynamic_safe_name/$TF_VAR_conjur_dynamic_secret_name" "conjur_safe.safe=dynamic/$TF_VAR_conjur_dynamic_safe_name,conjur_issuer.issuer=$TF_VAR_conjur_dynamic_issuer_name" "conjur_dynamic_secret"
+      test_results+=("DynamicSecret|$?")
+      EXPECTED_UPDATE_ADDRESS=""
+      EXPECTED_UPDATE_ACTIONS=""
+      TERRAFORM_EXEC_ENV=()
     fi
 
     if [[ -n "$SWA_ONLY" ]]; then
@@ -303,6 +316,28 @@ function test_resource_crud() {
         fi
       done
     fi
+
+    # For dynamic secret resource, also import the assume-role secret, and ensure both imports populated their attributes
+    if [[ "$resource_name" == "dynamic_secret" ]]; then
+      echo "Step 2: Importing ${resource_name} resource imported_assume_role"
+      if ! terraform_exec "cd $test_dir/update && \
+        terraform import conjur_${resource_name}.imported_assume_role $import_id-ar"; then
+        echo "FAILED: ${resource_name} imported_assume_role import command failed"
+        return 1
+      fi
+
+      echo "Verifying imported attributes are present in state"
+      for imported_name in imported imported_assume_role; do
+        for attribute in issuer method; do
+          attribute_in_state=$(terraform_exec "cd $test_dir/update && \
+            jq -r '.resources[] | select(.type == \"conjur_dynamic_secret\" and .name == \"$imported_name\") | .instances[0].attributes.$attribute // \"null\"' terraform.tfstate")
+          if [[ "$attribute_in_state" == "null" || "$attribute_in_state" == "" ]]; then
+            echo "FAILED: $attribute should be present in state for imported $resource_name resource $imported_name"
+            return 1
+          fi
+        done
+      done
+    fi
   fi
 
   # Step 3: Update the Resource
@@ -380,6 +415,9 @@ function generate_random_values() {
   export TF_VAR_conjur_safe_name="tf-safe-$rand_suffix"
   export TF_VAR_conjur_managed_safe_name="tf-msafe-$rand_suffix"
   export TF_VAR_conjur_managed_secret_name="tf-msecret-$rand_suffix"
+  export TF_VAR_conjur_dynamic_safe_name="tf-dsafe-$rand_suffix"
+  export TF_VAR_conjur_dynamic_secret_name="tf-dsecret-$rand_suffix"
+  export TF_VAR_conjur_dynamic_issuer_name="tf-dissuer-$rand_suffix"
 }
 
 function cleanup_terraform() {
