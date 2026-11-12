@@ -13,7 +13,6 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - The `conjur_swa_*` resources now warn when a destroy finds the resource already deleted.
 
 ### Changed
-- Updated conjur-api-go to v0.17.0.
 - `conjur_managed_secret` docs now explain that an apply after an import overwrites the secret's value when `value_wo` and `value_wo_version` are set, and what import does and doesn't do.
 - `conjur_issuer`: when a create succeeds but its response can't be parsed, the error now gives the exact `terraform import` command for the created issuer.
 - `conjur_group` (SaaS): destroying a group that no longer exists now reports the same "Group Not Found" warning as other resources instead of "Group Already Absent".
@@ -26,6 +25,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `conjur_membership` read no longer silently removes the membership from state on non-404 API errors (e.g. transient 5xx or 403); it now reports an error and keeps the state.
 
 ### Security
+- Updated conjur-api-go to v0.17.1.
 - Updated Go to 1.27.3.
 
 ## [0.9.15] - 2026-10-20
