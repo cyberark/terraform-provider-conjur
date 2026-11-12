@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `conjur_membership` import error and `id` description now show the expected ID format as `group_id:member_kind:member_id` (was `group_id|member_kind|member_id`).
 - `conjur_membership` read no longer silently removes the membership from state on non-404 API errors (e.g. transient 5xx or 403); it now reports an error and keeps the state.
 
+### Security
+- Updated Go to 1.27.3.
+
 ## [0.9.15] - 2026-10-20
 ### Fixed
 - `conjur_swa_node_group` no longer shows a permanent in-place change for `workload_configuration`
