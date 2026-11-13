@@ -28,7 +28,7 @@ Secrets in `managed` safes are managed with the [`conjur_managed_secret`](manage
 
 When you manage the secrets of a safe with Terraform, make each secret resource reference the safe's attributes (for example, `conjur_safe.my_safe.name` and `conjur_safe.my_safe.type`) rather than repeating literal values. Terraform then knows the secrets depend on the safe, and destroys them before it destroys the safe.
 
-~> **Note:** `managed` safes can be one of two types: replicated and non-replicated. A replicated safe cannot be deleted from Secrets Manager. The server always rejects such a request as Forbidden, and the provider reports that error together with a hint to run `terraform state rm` to stop managing that safe without deleting it. For the same reason, changing the `name` or `type` of a replicated safe (which required replacing it) also fails. This limitation does not apply to non-replicated managed safes.
+~> **Note:** `managed` safes can be one of two types: replicated and non-replicated. A replicated safe cannot be deleted from Secrets Manager. The server always rejects such a request as Forbidden, and the provider reports that error together with a hint to run `terraform state rm` to stop managing that safe without deleting it. For the same reason, changing the `name` or `type` of a replicated safe (which requires replacing it) also fails. This limitation does not apply to non-replicated managed safes.
 
 If the safe is deleted outside Terraform, the next refresh removes it from the state with a warning, and the next `terraform apply` creates it again.
 
@@ -53,7 +53,7 @@ resource "conjur_safe" "my_safe" {
 ### Required
 
 - `name` (String) The safe's name. Changing it causes the existing safe to be deleted, and a new one to be created.
-- `type` (String) The safe's type, e.g. `static`. Valid types are validated by Secrets Manager. Must not contain `/`. Changing it causes the existing safe to be deleted, and a new one to be created.
+- `type` (String) The safe's type, e.g. `managed`. Valid types are validated by Secrets Manager. Must not contain `/`. Changing it causes the existing safe to be deleted, and a new one to be created.
 
 ### Optional
 

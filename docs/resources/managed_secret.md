@@ -20,6 +20,8 @@ The value is set with the write-only `value_wo` attribute (Terraform 1.11 and la
 
 To rotate the value, change `value_wo` and increase `value_wo_version` in the same apply. The value is only sent to Secrets Manager when `value_wo_version` changes, so changing `value_wo` alone has no effect. `value_wo_version` is chosen by you and is not the version Secrets Manager reports in the `version` attribute.
 
+Because the value is write-only, Terraform's plan shows an overwrite of the value only as a change of `value_wo_version`. An imported secret has no `value_wo_version` in its state, so the first apply after an import that sets `value_wo` and `value_wo_version` overwrites the value in Secrets Manager. To import a secret without changing its value, leave `value_wo` and `value_wo_version` out of the configuration, or set them only when you intend to replace the value.
+
 ## Updates and Replacement
 
 Changing `name` or `safe_name` replaces the secret: it is deleted and created again. `mime_type`, `annotations` and the value are updated in place. An update sends the full set of `mime_type` and `annotations`, so removing either from the configuration clears it on the secret.
@@ -91,3 +93,5 @@ terraform import conjur_managed_secret.my_secret my-managed-safe/my-secret
 ```
 
 The import ID has the form `<safe_name>/<name>` and is split on the last `/`: everything after it is the secret's `name`, everything before it is the `safe_name`.
+
+Import only reads the secret's metadata. It never modifies the secret and never retrieves its value, and the value is not stored in the state. See [Secret Value](#secret-value) for how the first apply after an import treats `value_wo`.
