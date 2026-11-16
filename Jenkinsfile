@@ -86,6 +86,14 @@ pipeline {
       }
     }
 
+    stage('Configure Artifactory') {
+      steps {
+        script {
+          goProxy.setup(INFRAPOOL_EXECUTORV2_AGENT_0)
+        }
+      }
+    }
+
     stage('Get latest upstream dependencies') {
       steps {
         script {
@@ -129,7 +137,13 @@ pipeline {
               INFRAPOOL_EXECUTORV2_AGENT_0.agentSh 'summon ./bin/codecoverage.sh'
               INFRAPOOL_EXECUTORV2_AGENT_0.agentStash name: 'xml-out1', includes: 'output/tests/*'
               
-              INFRAPOOL_AZURE_EXECUTORV2_AGENT_0.agentSh 'summon ./bin/codecoverage.sh TestAzureSecretDataSource'
+              // The Azure agent cannot reach Artifactory (IP filter): relay the test image
+              // built above on the AWS agent, and run it there without rebuilding.
+              dockerRelayImage(
+                INFRAPOOL_EXECUTORV2_AGENT_0,
+                INFRAPOOL_AZURE_EXECUTORV2_AGENT_0,
+                ['terraform-provider-conjur-test:local'])
+              INFRAPOOL_AZURE_EXECUTORV2_AGENT_0.agentSh 'SKIP_IMAGE_BUILD=true summon ./bin/codecoverage.sh TestAzureSecretDataSource'
               INFRAPOOL_AZURE_EXECUTORV2_AGENT_0.agentStash name: 'xml-out2', includes: 'output/azure/*'
             } 
           }
@@ -371,6 +385,9 @@ pipeline {
 
   post {
     always {
+      script {
+        goProxy.cleanup(INFRAPOOL_EXECUTORV2_AGENT_0)
+      }
       // Resolve ownership issue before running infra post hook
      sh 'git config --global --add safe.directory ${PWD}'
      script {

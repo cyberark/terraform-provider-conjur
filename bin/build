@@ -39,8 +39,10 @@ build_and_package_binaries() {
   echo "> Building goreleaser"
   docker build -f Dockerfile.goreleaser -t terraform-provider-conjur-goreleaser "$(repo_root)"
 
+  source "$(repo_root)/bin/go_proxy.sh"
+
   echo "> Building and packaging binaries"
-  docker run --rm \
+  go_proxy_docker_run --rm \
     -e CONJUR_PLUGIN_VERSION \
     -v "$(repo_root)":/terraform-provider-conjur \
     -w /terraform-provider-conjur \

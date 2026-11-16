@@ -1,9 +1,9 @@
 module github.com/cyberark/terraform-provider-conjur
 
-go 1.27.2
+go 1.27.3
 
 require (
-	github.com/cyberark/conjur-api-go v0.17.0
+	github.com/cyberark/conjur-api-go v0.17.1
 	github.com/doodlesbykumbi/conjur-policy-go v0.0.0-20241022093904-5fc5921aee96
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
 	github.com/hashicorp/terraform-plugin-framework-validators v0.19.0
