@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Changed
 - Updated conjur-api-go to v0.17.0.
+- `conjur_managed_secret` docs now explain that an apply after an import overwrites the secret's value when `value_wo` and `value_wo_version` are set, and what import does and doesn't do.
 - `conjur_issuer`: when a create succeeds but its response can't be parsed, the error now gives the exact `terraform import` command for the created issuer.
 - `conjur_group` (SaaS): destroying a group that no longer exists now reports the same "Group Not Found" warning as other resources instead of "Group Already Absent".
 - `conjur_group` delete on SaaS of an already absent group now warns with the summary `Group Not Found` (was `Group Already Absent`) and the shared already-deleted wording.
