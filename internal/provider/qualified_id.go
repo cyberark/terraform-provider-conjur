@@ -31,7 +31,7 @@ func formatSafeID(safeType, name string) string {
 func parseSafeID(id string) (string, string, error) {
 	safeType, name, found := strings.Cut(id, "/")
 	if !found || safeType == "" || name == "" {
-		return "", "", fmt.Errorf(`expected "<type>/<name>", e.g. "static/my-safe"`)
+		return "", "", fmt.Errorf(`expected "<type>/<name>", e.g. "managed/my-safe"`)
 	}
 	return safeType, name, nil
 }

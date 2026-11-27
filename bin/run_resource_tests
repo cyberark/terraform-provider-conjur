@@ -103,7 +103,7 @@ function main() {
       # test this one runs as the tenant admin via an injected token.
       echo ">> Running Safe CRUD test"
       TERRAFORM_EXEC_ENV=(--env "CONJUR_AUTHN_TOKEN=$ISSUER_ADMIN_AUTHN_TOKEN")
-      test_resource_crud "tests/resources/safe" "safe" "id" "static/$TF_VAR_conjur_safe_name"
+      test_resource_crud "tests/resources/safe" "safe" "id" "managed/$TF_VAR_conjur_safe_name"
       test_results+=("Safe|$?")
       TERRAFORM_EXEC_ENV=()
 

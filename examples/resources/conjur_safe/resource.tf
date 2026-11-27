@@ -1,6 +1,6 @@
 resource "conjur_safe" "my_safe" {
   name        = "my-safe"
-  type        = "static"
+  type        = "managed"
   description = "My Test Safe"
   environment = "test"
   annotations = {

@@ -102,6 +102,12 @@ func TestFormatAndParseSafeID(t *testing.T) {
 	}
 }
 
+func TestParseSafeID_ErrorExampleUsesManagedType(t *testing.T) {
+	_, _, err := parseSafeID("invalid")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"managed/my-safe"`)
+}
+
 func TestFormatSecretID(t *testing.T) {
 	assert.Equal(t, "my-safe/my-secret", formatSecretID("my-safe", "my-secret"))
 	assert.Equal(t, "team/my-safe/my-secret", formatSecretID("team/my-safe", "my-secret"))

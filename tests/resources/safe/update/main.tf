@@ -28,7 +28,7 @@ provider "conjur" {
 # this directory's state before applying
 resource "conjur_safe" "imported" {
   name        = var.conjur_safe_name
-  type        = "static"
+  type        = "managed"
   description = "My Updated Test Safe"
   environment = "staging"
   annotations = {

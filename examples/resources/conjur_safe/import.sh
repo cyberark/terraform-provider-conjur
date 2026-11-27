@@ -1,1 +1,1 @@
-terraform import conjur_safe.my_safe static/my-safe
+terraform import conjur_safe.my_safe managed/my-safe
