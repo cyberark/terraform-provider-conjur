@@ -3,8 +3,8 @@
 # Use the internal Go module proxy when Jenkins provided one (see bin/go_proxy.sh)
 source "$(git rev-parse --show-toplevel)/bin/go_proxy.sh"
 
-docker compose -f docker-compose.test.yml build
-docker compose -f docker-compose.test.yml run -T \
+go_proxy_docker_compose build
+go_proxy_docker_compose run -T \
   conjur_test bash -c "set -o pipefail; \
     echo 'Removing mocks package from coverage profile...'; \
     grep -v "/mocks" output/tests/c.out > output/tests/coverage.tmp && mv output/tests/coverage.tmp output/tests/c.out

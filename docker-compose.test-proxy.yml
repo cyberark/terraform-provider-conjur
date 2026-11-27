@@ -1,0 +1,15 @@
+# Added on top of docker-compose.test.yml by bin/go_proxy.sh only when Jenkins has provided the internal Go module
+# proxy: passes its .netrc to the image build and to `go test` as the gonetrc secret. Local runs don't use it.
+services:
+  conjur_test:
+    build:
+      secrets:
+        - gonetrc
+    environment:
+      NETRC: /run/secrets/gonetrc
+    secrets:
+      - gonetrc
+
+secrets:
+  gonetrc:
+    file: ${GO_NETRC_FILE:?GO_NETRC_FILE is set by bin/go_proxy.sh}
