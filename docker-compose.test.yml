@@ -11,6 +11,8 @@ services:
       # Go module proxy for `go test` at run time (see bin/go_proxy.sh)
       GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
       CONJURAPI_LOG: stderr
+      # TODO: Remove after upgrading conjur-api-go (this version blocks all V2 APIs unless it is set)
+      CONJUR_ENABLE_UNRELEASED_V2: ${CONJUR_ENABLE_UNRELEASED_V2:-}
       CONJUR_APPLIANCE_URL: ${CONJUR_APPLIANCE_URL}
       CONJUR_ACCOUNT: ${CONJUR_CLOUD_ACCOUNT}
       CONJUR_AUTHN_LOGIN: "host/${HOST_ID}"
