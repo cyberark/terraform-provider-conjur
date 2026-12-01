@@ -44,8 +44,6 @@ pipeline {
 
   environment {
     MODE = release.canonicalizeMode()
-    // TODO: Remove CONJUR_ENABLE_UNRELEASED_V2 after upgrading conjur-api-go (this version blocks all V2 APIs unless it is set)
-    CONJUR_ENABLE_UNRELEASED_V2 = 'true'
   }
 
   triggers {
