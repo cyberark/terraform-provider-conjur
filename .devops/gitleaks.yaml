@@ -2,6 +2,7 @@ config:
   exclusions:
     - "bin/codecoverage.sh"
     - "docker-compose.test.yml"
+    - "docker-compose.test-proxy.yml"
     - "internal/multi_cloud_access_token/iam_resource_test.go"
     - "internal/provider/resource_swa_server_unit_test.go"
     - "docs/index.md"
