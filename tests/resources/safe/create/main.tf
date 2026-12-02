@@ -26,7 +26,7 @@ provider "conjur" {
 
 resource "conjur_safe" "test_safe" {
   name        = var.conjur_safe_name
-  type        = "static"
+  type        = "managed"
   description = "My Test Safe"
   environment = "test"
   annotations = {
@@ -41,5 +41,5 @@ output "safe_id" {
 }
 
 output "create_status" {
-  value = conjur_safe.test_safe.id == "static/${var.conjur_safe_name}" && conjur_safe.test_safe.description == "My Test Safe" && conjur_safe.test_safe.environment == "test" && length(conjur_safe.test_safe.annotations) == 2 && conjur_safe.test_safe.annotations.second_key == "secondvalue" && conjur_safe.test_safe.replicated != null ? "success" : "fail"
+  value = conjur_safe.test_safe.id == "managed/${var.conjur_safe_name}" && conjur_safe.test_safe.description == "My Test Safe" && conjur_safe.test_safe.environment == "test" && length(conjur_safe.test_safe.annotations) == 2 && conjur_safe.test_safe.annotations.second_key == "secondvalue" && conjur_safe.test_safe.replicated != null ? "success" : "fail"
 }

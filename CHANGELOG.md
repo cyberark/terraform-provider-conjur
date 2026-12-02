@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `conjur_secret`, `conjur_authenticator`, `conjur_policy_branch`, `conjur_group` (SaaS) and `conjur_membership` now report a create whose response couldn't be parsed as having succeeded, with the `terraform import` command to bring the created object under management, instead of a generic failure that left it untracked.
 - `conjur_membership` import error and `id` description now show the expected ID format as `group_id:member_kind:member_id` (was `group_id|member_kind|member_id`).
 - `conjur_membership` read no longer silently removes the membership from state on non-404 API errors (e.g. transient 5xx or 403); it now reports an error and keeps the state.
+- Removed leftover mentions of `static` safes from the `conjur_safe` docs, example and import ID error, which now use `managed`.
 
 ### Security
 - Updated conjur-api-go to v0.17.1.

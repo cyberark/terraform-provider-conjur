@@ -13,6 +13,8 @@ export CONJUR_PLUGIN_VERSION="${CONJUR_PLUGIN_VERSION:-0.0.1}"
 export CONJUR_DATA_KEY='iFra75qdvsLENSV+qXYFMkv7KJS3t+82Po4mmjZLxZc='
 export REGISTRY_URL="${INFRAPOOL_REGISTRY_URL:-docker.io}"
 export TEST_SECRET_VAL="SECRETXcLhn23MJcimV"
+# TODO: Remove after upgrading conjur-api-go (this version blocks all V2 APIs unless it is set). Exported here because Jenkins env vars are not forwarded to infrapool agents by agentSh.
+export CONJUR_ENABLE_UNRELEASED_V2=true
 export CONJUR_ACCOUNT='conjur'
 CONJUR_AUTHN_PASSWORD='SEcret12!!!!'
 LOCAL_SECRET_FILE='tests/dbpass'

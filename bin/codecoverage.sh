@@ -35,19 +35,19 @@ if [ "${SKIP_IMAGE_BUILD:-}" = "true" ]; then
   # Artifactory. Its module cache is baked in, so forbid any network fetch.
   export GOPROXY=off
 else
-  docker compose -f docker-compose.test.yml build
+  go_proxy_docker_compose build
 fi
 
 # Initialize a list of test cases to run (exclude Azure/IAM by default since they require extra setup)
 if [ -z "${TESTCASE:-}" ]; then
   echo "All tests will be run except Azure/IAM..."
-  TESTCASE=$(docker compose -f docker-compose.test.yml run -T conjur_test \
+  TESTCASE=$(go_proxy_docker_compose run -T conjur_test \
     bash -c "go test ./internal/... -list . | grep '^Test' | \
       grep -Ev 'TestAzureSecretDataSource|TestIAMSecretDataSource' | \
       paste -sd '|' -")
 fi
 
-docker compose -f docker-compose.test.yml run -T \
+go_proxy_docker_compose run -T \
   -e output_dir="$output_dir" \
   conjur_test bash -c "
     set -o pipefail;

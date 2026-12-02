@@ -37,7 +37,7 @@ If the safe is deleted outside Terraform, the next refresh removes it from the s
 ```terraform
 resource "conjur_safe" "my_safe" {
   name        = "my-safe"
-  type        = "static"
+  type        = "managed"
   description = "My Test Safe"
   environment = "test"
   annotations = {
@@ -73,7 +73,7 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
-terraform import conjur_safe.my_safe static/my-safe
+terraform import conjur_safe.my_safe managed/my-safe
 ```
 
 The import ID has the form `<type>/<name>` and is split on the first `/`: everything before it is the safe's `type`, which never contains `/`, and everything after it is the safe's `name`.
