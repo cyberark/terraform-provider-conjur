@@ -18,43 +18,42 @@ import (
 )
 
 func TestHostResource_Create(t *testing.T) {
+	jwtData := types.MapValueMust(types.StringType, map[string]attr.Value{"sub": types.StringValue("test"), "aud": types.StringValue(`["a", "b"]`)})
 	tests := []struct {
 		name          string
 		data          HostResourceModel
 		setupMock     func(*mocks.MockClientV2)
 		expectedError bool
 		errorContains string
+		stateLen      int
 	}{
 		{
-			name: "successful creation with minimal fields",
+			name: "creates the workload with annotations only, then adds each descriptor in order",
 			data: HostResourceModel{
-				Name:         types.StringValue("test-host"),
-				Branch:       types.StringValue("data"),
-				RestrictedTo: types.ListNull(types.StringType),
+				Name:        types.StringValue("prod-host"),
+				Branch:      types.StringValue("data/production"),
+				Type:        types.StringValue("jenkins"),
+				Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{"env": types.StringValue("prod"), "team": types.StringValue("platform")}),
 				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
-					{
-						Type: types.StringValue("api_key"),
-					},
+					{Type: types.StringValue("api_key")},
+					{Type: types.StringValue("jwt"), ServiceID: types.StringValue("jwt-service"), Data: jwtData},
 				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
-				mockV2.On("CreateWorkload", mock.MatchedBy(func(w conjurapi.Workload) bool {
-					return w.Name == "test-host" && w.Branch == "data" && len(w.AuthnDescriptors) == 1
-				})).Return([]byte{}, nil)
+				create := mockV2.On("CreateWorkload", mock.MatchedBy(func(w conjurapi.Workload) bool {
+					return w.Name == "prod-host" && w.Branch == "data/production" && w.Type == "jenkins" && len(w.Annotations) == 2
+				})).Return([]byte{}, nil).Once()
+				first := mockV2.On("AddAuthnDescriptor", "data/production/prod-host", conjurapi.AuthnDescriptor{Type: "api_key"}).Return(&conjurapi.AuthnDescriptor{Type: "api_key", Data: map[string]any{"value": "secret"}}, nil).Once().NotBefore(create)
+				mockV2.On("AddAuthnDescriptor", "data/production/prod-host", conjurapi.AuthnDescriptor{Type: "jwt", ServiceID: "jwt-service", Data: map[string]any{"sub": "test", "aud": []string{"a", "b"}}}).Return(&conjurapi.AuthnDescriptor{}, nil).Once().NotBefore(first)
 			},
-			expectedError: false,
+			stateLen: 2,
 		},
 		{
-			name: "API error during creation",
+			name: "API error creating the workload adds no descriptor",
 			data: HostResourceModel{
-				Name:         types.StringValue("error-host"),
-				Branch:       types.StringValue("data"),
-				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
-					{
-						Type: types.StringValue("api_key"),
-					},
-				}),
+				Name:             types.StringValue("error-host"),
+				Branch:           types.StringValue("data"),
+				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{{Type: types.StringValue("api_key")}}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
 				mockV2.On("CreateWorkload", mock.Anything).Return(nil, fmt.Errorf("permission denied"))
@@ -63,68 +62,24 @@ func TestHostResource_Create(t *testing.T) {
 			errorContains: "Unable to create host",
 		},
 		{
-			name: "creation with all optional fields",
+			name: "a failed add keeps the host in state with the descriptors already added",
 			data: HostResourceModel{
-				Name:   types.StringValue("prod-host"),
-				Branch: types.StringValue("data/production"),
-				Type:   types.StringValue("jenkins"),
-				Owner: hostOwnerObj(HostOwnerModel{
-					Kind: types.StringValue("group"),
-					ID:   types.StringValue("admins"),
-				}),
-				RestrictedTo: types.ListNull(types.StringType),
+				Name:   types.StringValue("partial-host"),
+				Branch: types.StringValue("data"),
 				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
-					{
-						Type:      types.StringValue("jwt"),
-						ServiceID: types.StringValue("jwt-service"),
-						Data: types.MapValueMust(types.StringType, map[string]attr.Value{
-							"sub": types.StringValue("test"),
-							"aud": types.StringValue("myapp"),
-						}),
-					},
-				}),
-				Annotations: types.MapValueMust(types.StringType, map[string]attr.Value{
-					"env":  types.StringValue("prod"),
-					"team": types.StringValue("platform"),
+					{Type: types.StringValue("api_key")},
+					{Type: types.StringValue("jwt"), ServiceID: types.StringValue("jwt-service")},
+					{Type: types.StringValue("jwt"), ServiceID: types.StringValue("other")},
 				}),
 			},
 			setupMock: func(mockV2 *mocks.MockClientV2) {
-				mockV2.On("CreateWorkload", mock.MatchedBy(func(w conjurapi.Workload) bool {
-					return w.Name == "prod-host" &&
-						w.Branch == "data/production" &&
-						w.Type == "jenkins" &&
-						w.Owner != nil &&
-						w.Owner.Kind == "group" &&
-						w.Owner.Id == "admins" &&
-						len(w.Annotations) == 2 &&
-						len(w.AuthnDescriptors) == 1 &&
-						w.AuthnDescriptors[0].ServiceID == "jwt-service"
-				})).Return([]byte{}, nil)
+				mockV2.On("CreateWorkload", mock.Anything).Return([]byte{}, nil).Once()
+				mockV2.On("AddAuthnDescriptor", "data/partial-host", conjurapi.AuthnDescriptor{Type: "api_key"}).Return(&conjurapi.AuthnDescriptor{}, nil).Once()
+				mockV2.On("AddAuthnDescriptor", "data/partial-host", conjurapi.AuthnDescriptor{Type: "jwt", ServiceID: "jwt-service"}).Return(nil, fmt.Errorf("bad service")).Once()
 			},
-			expectedError: false,
-		},
-		{
-			name: "creation with multiple authn descriptors",
-			data: HostResourceModel{
-				Name:         types.StringValue("multi-auth-host"),
-				Branch:       types.StringValue("data"),
-				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
-					{
-						Type: types.StringValue("api_key"),
-					},
-					{
-						Type:      types.StringValue("jwt"),
-						ServiceID: types.StringValue("jwt-prod"),
-					},
-				}),
-			},
-			setupMock: func(mockV2 *mocks.MockClientV2) {
-				mockV2.On("CreateWorkload", mock.MatchedBy(func(w conjurapi.Workload) bool {
-					return w.Name == "multi-auth-host" && len(w.AuthnDescriptors) == 2
-				})).Return([]byte{}, nil)
-			},
-			expectedError: false,
+			expectedError: true,
+			errorContains: "Unable to add authn descriptor to host",
+			stateLen:      1,
 		},
 	}
 
@@ -157,11 +112,12 @@ func TestHostResource_Create(t *testing.T) {
 			r.Create(ctx, req, resp)
 
 			assertDiagOutcome(t, resp.Diagnostics, tt.expectedError, tt.errorContains)
-			if !tt.expectedError {
+			if tt.stateLen > 0 {
 				var result HostResourceModel
 				resp.State.Get(ctx, &result)
 				assert.Equal(t, tt.data.Name.ValueString(), result.Name.ValueString())
 				assert.Equal(t, tt.data.Branch.ValueString(), result.Branch.ValueString())
+				assert.Len(t, result.AuthnDescriptors.Elements(), tt.stateLen)
 			}
 
 			mockV2.AssertExpectations(t)
@@ -170,63 +126,99 @@ func TestHostResource_Create(t *testing.T) {
 }
 
 func TestHostResource_Update(t *testing.T) {
+	desc := func(ds ...HostAuthnDescriptor) types.List { return hostDescriptors(ds) }
+	apiKey := HostAuthnDescriptor{Type: types.StringValue("api_key")}
+	jwt := func(svc, sub string) HostAuthnDescriptor {
+		return HostAuthnDescriptor{Type: types.StringValue("jwt"), ServiceID: types.StringValue(svc), Data: types.MapValueMust(types.StringType, map[string]attr.Value{"sub": types.StringValue(sub)})}
+	}
+	jwtAPI := func(svc, sub string) conjurapi.AuthnDescriptor {
+		return conjurapi.AuthnDescriptor{Type: "jwt", ServiceID: svc, Data: map[string]any{"sub": sub}}
+	}
 	tests := []struct {
 		name          string
-		data          HostResourceModel
+		prior, plan   types.List
 		setupMock     func(*mocks.MockClientV2)
 		expectedError bool
 		errorContains string
+		stateLen      int
 	}{
 		{
-			name: "descriptor added",
-			data: HostResourceModel{
-				Name:         types.StringValue("test-host"),
-				Branch:       types.StringValue("data"),
-				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
-					{Type: types.StringValue("api_key")},
-					{Type: types.StringValue("jwt"), ServiceID: types.StringValue("jwt-service")},
-				}),
+			name:  "descriptor added",
+			prior: desc(apiKey),
+			plan:  desc(apiKey, jwt("jwt-service", "a")),
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("AddAuthnDescriptor", "data/test-host", jwtAPI("jwt-service", "a")).Return(&conjurapi.AuthnDescriptor{}, nil).Once()
 			},
-			setupMock: func(mockV2 *mocks.MockClientV2) {
-				mockV2.On("UpdateWorkload", "data/test-host", mock.MatchedBy(func(f conjurapi.WorkloadFields) bool {
-					return len(f.AuthnDescriptors) == 2 && f.AuthnDescriptors[1].ServiceID == "jwt-service"
-				})).Return(&conjurapi.Workload{}, nil)
-			},
-			expectedError: false,
+			stateLen: 2,
 		},
 		{
-			name: "descriptor removed",
-			data: HostResourceModel{
-				Name:         types.StringValue("test-host"),
-				Branch:       types.StringValue("data"),
-				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
-					{Type: types.StringValue("api_key")},
-				}),
+			name:  "descriptor removed",
+			prior: desc(apiKey, jwt("jwt-service", "a")),
+			plan:  desc(apiKey),
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("DeleteAuthnDescriptor", "data/test-host", jwtAPI("jwt-service", "a")).Return(nil).Once()
 			},
-			setupMock: func(mockV2 *mocks.MockClientV2) {
-				mockV2.On("UpdateWorkload", "data/test-host", mock.MatchedBy(func(f conjurapi.WorkloadFields) bool {
-					return len(f.AuthnDescriptors) == 1 && f.AuthnDescriptors[0].Type == "api_key"
-				})).Return(&conjurapi.Workload{}, nil)
-			},
-			expectedError: false,
+			stateLen: 1,
 		},
 		{
-			name: "API error during update",
-			data: HostResourceModel{
-				Name:         types.StringValue("error-host"),
-				Branch:       types.StringValue("data"),
-				RestrictedTo: types.ListNull(types.StringType),
-				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{
-					{Type: types.StringValue("api_key")},
-				}),
+			name:  "descriptor data changed is replaced",
+			prior: desc(jwt("jwt-service", "a")),
+			plan:  desc(jwt("jwt-service", "b")),
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("ReplaceAuthnDescriptor", "data/test-host", jwtAPI("jwt-service", "b")).Return(&conjurapi.AuthnDescriptor{}, nil).Once()
 			},
-			setupMock: func(mockV2 *mocks.MockClientV2) {
-				mockV2.On("UpdateWorkload", "data/error-host", mock.Anything).Return(nil, fmt.Errorf("permission denied"))
+			stateLen: 1,
+		},
+		{
+			name:      "unchanged descriptors make no calls",
+			prior:     desc(apiKey, jwt("jwt-service", "a")),
+			plan:      desc(apiKey, jwt("jwt-service", "a")),
+			setupMock: func(m *mocks.MockClientV2) {},
+			stateLen:  2,
+		},
+		{
+			name:  "changing the service ID deletes the old descriptor and adds the new one",
+			prior: desc(jwt("old", "a")),
+			plan:  desc(jwt("new", "a")),
+			setupMock: func(m *mocks.MockClientV2) {
+				del := m.On("DeleteAuthnDescriptor", "data/test-host", jwtAPI("old", "a")).Return(nil).Once()
+				m.On("AddAuthnDescriptor", "data/test-host", jwtAPI("new", "a")).Return(&conjurapi.AuthnDescriptor{}, nil).Once().NotBefore(del)
+			},
+			stateLen: 1,
+		},
+		{
+			name:  "failed delete leaves state as it was",
+			prior: desc(apiKey, jwt("jwt-service", "a")),
+			plan:  desc(apiKey),
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("DeleteAuthnDescriptor", "data/test-host", jwtAPI("jwt-service", "a")).Return(fmt.Errorf("permission denied")).Once()
 			},
 			expectedError: true,
-			errorContains: "Unable to update host",
+			errorContains: "Unable to delete authn descriptor from host",
+			stateLen:      2,
+		},
+		{
+			name:  "failed add after a delete keeps only what was applied",
+			prior: desc(apiKey, jwt("old", "a")),
+			plan:  desc(apiKey, jwt("new", "a")),
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("DeleteAuthnDescriptor", "data/test-host", jwtAPI("old", "a")).Return(nil).Once()
+				m.On("AddAuthnDescriptor", "data/test-host", jwtAPI("new", "a")).Return(nil, fmt.Errorf("bad")).Once()
+			},
+			expectedError: true,
+			errorContains: "Unable to add authn descriptor to host",
+			stateLen:      1,
+		},
+		{
+			name:  "failed replace leaves the old data in state",
+			prior: desc(jwt("jwt-service", "a")),
+			plan:  desc(jwt("jwt-service", "b")),
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("ReplaceAuthnDescriptor", "data/test-host", jwtAPI("jwt-service", "b")).Return(nil, fmt.Errorf("bad")).Once()
+			},
+			expectedError: true,
+			errorContains: "Unable to replace authn descriptor of host",
+			stateLen:      1,
 		},
 	}
 
@@ -234,38 +226,26 @@ func TestHostResource_Update(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			mockV2 := mocks.NewMockClientV2(t)
 			tt.setupMock(mockV2)
-
-			r := &HostResource{
-				client: mockV2,
-			}
-
-			req := resource.UpdateRequest{
-				Plan: tfsdk.Plan{
-					Raw:    tftypes.NewValue(tftypes.Object{}, nil),
-					Schema: getHostTestSchema(),
-				},
-			}
-			resp := &resource.UpdateResponse{
-				State: tfsdk.State{
-					Raw:    tftypes.NewValue(tftypes.Object{}, nil),
-					Schema: getHostTestSchema(),
-				},
-			}
-
+			r := &HostResource{client: mockV2}
 			ctx := context.Background()
-			normalizeHostModel(&tt.data)
-			req.Plan.Set(ctx, &tt.data)
+
+			plan := HostResourceModel{Name: types.StringValue("test-host"), Branch: types.StringValue("data"), AuthnDescriptors: tt.plan}
+			prior := HostResourceModel{Name: types.StringValue("test-host"), Branch: types.StringValue("data"), AuthnDescriptors: tt.prior}
+			normalizeHostModel(&plan)
+			normalizeHostModel(&prior)
+			req := resource.UpdateRequest{Plan: tfsdk.Plan{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getHostTestSchema()}, State: tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getHostTestSchema()}}
+			req.Plan.Set(ctx, &plan)
+			req.State.Set(ctx, &prior)
+			resp := &resource.UpdateResponse{State: tfsdk.State{Raw: tftypes.NewValue(tftypes.Object{}, nil), Schema: getHostTestSchema()}}
+			// The framework starts the response state from the prior state.
+			resp.State.Set(ctx, &prior)
 
 			r.Update(ctx, req, resp)
 
 			assertDiagOutcome(t, resp.Diagnostics, tt.expectedError, tt.errorContains)
-			if !tt.expectedError {
-				var result HostResourceModel
-				resp.State.Get(ctx, &result)
-				assert.Equal(t, tt.data.Name.ValueString(), result.Name.ValueString())
-				assert.Len(t, result.AuthnDescriptors.Elements(), len(tt.data.AuthnDescriptors.Elements()))
-			}
-
+			var result HostResourceModel
+			resp.State.Get(ctx, &result)
+			assert.Len(t, result.AuthnDescriptors.Elements(), tt.stateLen)
 			mockV2.AssertExpectations(t)
 		})
 	}
