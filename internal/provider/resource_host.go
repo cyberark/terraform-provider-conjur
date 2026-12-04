@@ -16,7 +16,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -103,16 +102,10 @@ func (r *HostResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 					"kind": schema.StringAttribute{
 						MarkdownDescription: "Owner kind (user, group, etc.)",
 						Optional:            true,
-						PlanModifiers: []planmodifier.String{
-							stringplanmodifier.RequiresReplace(),
-						},
 					},
 					"id": schema.StringAttribute{
 						MarkdownDescription: "Owner identifier",
 						Optional:            true,
-						PlanModifiers: []planmodifier.String{
-							stringplanmodifier.RequiresReplace(),
-						},
 					},
 				},
 			},
@@ -120,9 +113,6 @@ func (r *HostResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				MarkdownDescription: "List of CIDR blocks the host is restricted to",
 				ElementType:         types.StringType,
 				Optional:            true,
-				PlanModifiers: []planmodifier.List{
-					listplanmodifier.RequiresReplace(),
-				},
 			},
 			"authn_descriptors": schema.ListNestedAttribute{
 				MarkdownDescription: "List of authentication descriptors for the host. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place through the descriptor routes rather than replacing the host.",
@@ -353,15 +343,23 @@ func (r *HostResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		fail()
 	}
 
+	var descriptorsAlreadyAbsent []string
 	for _, d := range current {
 		if plannedKeys[authnDescriptorKey(d)] {
 			continue
 		}
 		if err := r.client.DeleteAuthnDescriptor(hostID, d); err != nil {
-			descriptorFail("delete authn descriptor from", err)
-			return
+			if !isNotFoundErr(err) {
+				descriptorFail("delete authn descriptor from", err)
+				return
+			}
+			descriptorsAlreadyAbsent = append(descriptorsAlreadyAbsent, fmt.Sprintf("%s/%s", d.Type, d.ServiceID))
 		}
 		applied = slices.DeleteFunc(applied, func(m HostAuthnDescriptor) bool { return hostDescriptorKey(m) == authnDescriptorKey(d) })
+	}
+
+	if len(descriptorsAlreadyAbsent) > 0 {
+		resp.Diagnostics.AddWarning("Authn Descriptors Already Absent", fmt.Sprintf("The following authn descriptors (type/service_id) were already absent from host %q, so there was nothing to delete: %s. They may have been removed outside Terraform.", hostID, quotedList(descriptorsAlreadyAbsent)))
 	}
 
 	for i, d := range planned {

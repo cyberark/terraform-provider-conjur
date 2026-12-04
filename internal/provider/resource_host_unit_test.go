@@ -144,6 +144,7 @@ func TestHostResource_Update(t *testing.T) {
 		expectedError bool
 		errorContains string
 		stateLen      int
+		wantWarning   string
 	}{
 		{
 			name:  "descriptor added",
@@ -188,6 +189,17 @@ func TestHostResource_Update(t *testing.T) {
 				m.On("AddAuthnDescriptor", "data/test-host", jwtAPI("new", "a")).Return(&conjurapi.AuthnDescriptor{}, nil).Once().NotBefore(del)
 			},
 			stateLen: 1,
+		},
+		{
+			name:  "delete of an already absent descriptor is a warning and the rest still runs",
+			prior: desc(apiKey, jwt("jwt-service", "a")),
+			plan:  desc(apiKey, jwt("other", "b")),
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("DeleteAuthnDescriptor", "data/test-host", jwtAPI("jwt-service", "a")).Return(&response.ConjurError{Code: http.StatusNotFound, Message: "404 Not Found"}).Once()
+				m.On("AddAuthnDescriptor", "data/test-host", jwtAPI("other", "b")).Return(&conjurapi.AuthnDescriptor{}, nil).Once()
+			},
+			stateLen:    2,
+			wantWarning: "jwt/jwt-service",
 		},
 		{
 			name:  "failed delete leaves state as it was",
@@ -246,6 +258,9 @@ func TestHostResource_Update(t *testing.T) {
 			r.Update(ctx, req, resp)
 
 			assertDiagOutcome(t, resp.Diagnostics, tt.expectedError, tt.errorContains)
+			if tt.wantWarning != "" {
+				assertWarningContains(t, resp.Diagnostics, tt.wantWarning)
+			}
 			var result HostResourceModel
 			resp.State.Get(ctx, &result)
 			assert.Len(t, result.AuthnDescriptors.Elements(), tt.stateLen)

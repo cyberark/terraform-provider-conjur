@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Changed
 - `conjur_host`'s `annotations` can now be added, changed and removed in place instead of replacing the host, so it keeps its memberships and permissions. Removed keys are deleted one by one and a single request carries the added or changed ones.
 - `conjur_host`'s `authn_descriptors` are now added, deleted and replaced through the workload descriptor routes instead of being sent in the workload body, which the API no longer accepts. Adding or removing a descriptor, or changing its `data`, is still applied in place. If one call fails part-way, the host stays in the state with the descriptors applied so far.
-- `conjur_host`'s `restricted_to` and `owner` are no longer sent to the API, which no longer accepts them.
+- `conjur_host`'s `restricted_to` and `owner` are no longer sent to the API, which no longer accepts them. Changing them no longer replaces the host.
+- `conjur_host` now warns instead of failing when an authn descriptor it has to delete was already removed outside Terraform.
 - `conjur_managed_secret` docs now explain that an apply after an import overwrites the secret's value when `value_wo` and `value_wo_version` are set, and what import does and doesn't do.
 - `conjur_issuer`: when a create succeeds but its response can't be parsed, the error now gives the exact `terraform import` command for the created issuer.
 - `conjur_group` (SaaS): destroying a group that no longer exists now reports the same "Group Not Found" warning as other resources instead of "Group Already Absent".
