@@ -13,6 +13,7 @@ var _ ClientV2 = (*conjurapi.ClientV2)(nil)
 // ClientV2 lists only the methods of conjurapi.ClientV2 that the provider uses. It exists so the client can be replaced with a mock in unit tests.
 // To use another method of conjurapi.ClientV2, add it here with the same signature and regenerate the mock (see CONTRIBUTING.md).
 type ClientV2 interface {
+	AddAuthnDescriptor(string, conjurapi.AuthnDescriptor) (*conjurapi.AuthnDescriptor, error)
 	AddGroupMember(string, conjurapi.GroupMember) (*conjurapi.GroupMember, error)
 	AddSecret(string, string) error
 	BatchRetrieveSecrets([]string) (*conjurapi.BatchSecretResponse, error)
@@ -29,6 +30,7 @@ type ClientV2 interface {
 	CreateStaticSecret(conjurapi.StaticSecret) (*conjurapi.StaticSecretResponse, error)
 	CreateWorkload(conjurapi.Workload) ([]byte, error)
 	DeleteAuthenticator(string, string) error
+	DeleteAuthnDescriptor(string, conjurapi.AuthnDescriptor) error
 	DeleteBranch(string) error
 	DeleteGroup(string) error
 	DeleteGroupAnnotation(string, string) error
@@ -54,6 +56,7 @@ type ClientV2 interface {
 	ReadBranch(string) (*conjurapi.Branch, error)
 	ReadGroup(string) (*conjurapi.Group, error)
 	RemoveGroupMember(string, conjurapi.GroupMember) ([]byte, error)
+	ReplaceAuthnDescriptor(string, conjurapi.AuthnDescriptor) (*conjurapi.AuthnDescriptor, error)
 	ReplaceDynamicSecret(string, string, conjurapi.DynamicSecretUpdate) (*conjurapi.DynamicSecret, error)
 	ReplaceManagedSecret(string, string, conjurapi.ManagedSecretUpdate) (*conjurapi.ManagedSecret, error)
 	ReplaceSafe(conjurapi.Safe) (*conjurapi.Safe, error)

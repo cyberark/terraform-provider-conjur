@@ -47,6 +47,74 @@ func (_m *MockClientV2) EXPECT() *MockClientV2_Expecter {
 	return &MockClientV2_Expecter{mock: &_m.Mock}
 }
 
+// AddAuthnDescriptor provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) AddAuthnDescriptor(s string, authnDescriptor conjurapi.AuthnDescriptor) (*conjurapi.AuthnDescriptor, error) {
+	ret := _mock.Called(s, authnDescriptor)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AddAuthnDescriptor")
+	}
+
+	var r0 *conjurapi.AuthnDescriptor
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.AuthnDescriptor) (*conjurapi.AuthnDescriptor, error)); ok {
+		return returnFunc(s, authnDescriptor)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.AuthnDescriptor) *conjurapi.AuthnDescriptor); ok {
+		r0 = returnFunc(s, authnDescriptor)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.AuthnDescriptor)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, conjurapi.AuthnDescriptor) error); ok {
+		r1 = returnFunc(s, authnDescriptor)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_AddAuthnDescriptor_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AddAuthnDescriptor'
+type MockClientV2_AddAuthnDescriptor_Call struct {
+	*mock.Call
+}
+
+// AddAuthnDescriptor is a helper method to define mock.On call
+//   - s string
+//   - authnDescriptor conjurapi.AuthnDescriptor
+func (_e *MockClientV2_Expecter) AddAuthnDescriptor(s any, authnDescriptor any) *MockClientV2_AddAuthnDescriptor_Call {
+	return &MockClientV2_AddAuthnDescriptor_Call{Call: _e.mock.On("AddAuthnDescriptor", s, authnDescriptor)}
+}
+
+func (_c *MockClientV2_AddAuthnDescriptor_Call) Run(run func(s string, authnDescriptor conjurapi.AuthnDescriptor)) *MockClientV2_AddAuthnDescriptor_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 conjurapi.AuthnDescriptor
+		if args[1] != nil {
+			arg1 = args[1].(conjurapi.AuthnDescriptor)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_AddAuthnDescriptor_Call) Return(authnDescriptor1 *conjurapi.AuthnDescriptor, err error) *MockClientV2_AddAuthnDescriptor_Call {
+	_c.Call.Return(authnDescriptor1, err)
+	return _c
+}
+
+func (_c *MockClientV2_AddAuthnDescriptor_Call) RunAndReturn(run func(s string, authnDescriptor conjurapi.AuthnDescriptor) (*conjurapi.AuthnDescriptor, error)) *MockClientV2_AddAuthnDescriptor_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // AddGroupMember provides a mock function for the type MockClientV2
 func (_mock *MockClientV2) AddGroupMember(s string, groupMember conjurapi.GroupMember) (*conjurapi.GroupMember, error) {
 	ret := _mock.Called(s, groupMember)
@@ -1063,6 +1131,63 @@ func (_c *MockClientV2_DeleteAuthenticator_Call) Return(err error) *MockClientV2
 }
 
 func (_c *MockClientV2_DeleteAuthenticator_Call) RunAndReturn(run func(s string, s1 string) error) *MockClientV2_DeleteAuthenticator_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteAuthnDescriptor provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) DeleteAuthnDescriptor(s string, authnDescriptor conjurapi.AuthnDescriptor) error {
+	ret := _mock.Called(s, authnDescriptor)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteAuthnDescriptor")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.AuthnDescriptor) error); ok {
+		r0 = returnFunc(s, authnDescriptor)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockClientV2_DeleteAuthnDescriptor_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteAuthnDescriptor'
+type MockClientV2_DeleteAuthnDescriptor_Call struct {
+	*mock.Call
+}
+
+// DeleteAuthnDescriptor is a helper method to define mock.On call
+//   - s string
+//   - authnDescriptor conjurapi.AuthnDescriptor
+func (_e *MockClientV2_Expecter) DeleteAuthnDescriptor(s any, authnDescriptor any) *MockClientV2_DeleteAuthnDescriptor_Call {
+	return &MockClientV2_DeleteAuthnDescriptor_Call{Call: _e.mock.On("DeleteAuthnDescriptor", s, authnDescriptor)}
+}
+
+func (_c *MockClientV2_DeleteAuthnDescriptor_Call) Run(run func(s string, authnDescriptor conjurapi.AuthnDescriptor)) *MockClientV2_DeleteAuthnDescriptor_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 conjurapi.AuthnDescriptor
+		if args[1] != nil {
+			arg1 = args[1].(conjurapi.AuthnDescriptor)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_DeleteAuthnDescriptor_Call) Return(err error) *MockClientV2_DeleteAuthnDescriptor_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockClientV2_DeleteAuthnDescriptor_Call) RunAndReturn(run func(s string, authnDescriptor conjurapi.AuthnDescriptor) error) *MockClientV2_DeleteAuthnDescriptor_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -2654,6 +2779,74 @@ func (_c *MockClientV2_RemoveGroupMember_Call) Return(bytes []byte, err error) *
 }
 
 func (_c *MockClientV2_RemoveGroupMember_Call) RunAndReturn(run func(s string, groupMember conjurapi.GroupMember) ([]byte, error)) *MockClientV2_RemoveGroupMember_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ReplaceAuthnDescriptor provides a mock function for the type MockClientV2
+func (_mock *MockClientV2) ReplaceAuthnDescriptor(s string, authnDescriptor conjurapi.AuthnDescriptor) (*conjurapi.AuthnDescriptor, error) {
+	ret := _mock.Called(s, authnDescriptor)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReplaceAuthnDescriptor")
+	}
+
+	var r0 *conjurapi.AuthnDescriptor
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.AuthnDescriptor) (*conjurapi.AuthnDescriptor, error)); ok {
+		return returnFunc(s, authnDescriptor)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, conjurapi.AuthnDescriptor) *conjurapi.AuthnDescriptor); ok {
+		r0 = returnFunc(s, authnDescriptor)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*conjurapi.AuthnDescriptor)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, conjurapi.AuthnDescriptor) error); ok {
+		r1 = returnFunc(s, authnDescriptor)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClientV2_ReplaceAuthnDescriptor_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReplaceAuthnDescriptor'
+type MockClientV2_ReplaceAuthnDescriptor_Call struct {
+	*mock.Call
+}
+
+// ReplaceAuthnDescriptor is a helper method to define mock.On call
+//   - s string
+//   - authnDescriptor conjurapi.AuthnDescriptor
+func (_e *MockClientV2_Expecter) ReplaceAuthnDescriptor(s any, authnDescriptor any) *MockClientV2_ReplaceAuthnDescriptor_Call {
+	return &MockClientV2_ReplaceAuthnDescriptor_Call{Call: _e.mock.On("ReplaceAuthnDescriptor", s, authnDescriptor)}
+}
+
+func (_c *MockClientV2_ReplaceAuthnDescriptor_Call) Run(run func(s string, authnDescriptor conjurapi.AuthnDescriptor)) *MockClientV2_ReplaceAuthnDescriptor_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 conjurapi.AuthnDescriptor
+		if args[1] != nil {
+			arg1 = args[1].(conjurapi.AuthnDescriptor)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClientV2_ReplaceAuthnDescriptor_Call) Return(authnDescriptor1 *conjurapi.AuthnDescriptor, err error) *MockClientV2_ReplaceAuthnDescriptor_Call {
+	_c.Call.Return(authnDescriptor1, err)
+	return _c
+}
+
+func (_c *MockClientV2_ReplaceAuthnDescriptor_Call) RunAndReturn(run func(s string, authnDescriptor conjurapi.AuthnDescriptor) (*conjurapi.AuthnDescriptor, error)) *MockClientV2_ReplaceAuthnDescriptor_Call {
 	_c.Call.Return(run)
 	return _c
 }
