@@ -67,17 +67,20 @@ resource "conjur_authenticator" "jwt_b" {
   }
 }
 
-# Descriptor update: remove the descriptor pointing at jwt_a and add one
-# pointing at jwt_b. This is the only change from create/main.tf, so it
-# exercises the PATCH /workloads/{path} update path (not a replace), and
-# since both authenticators stay alive throughout, there's no risk of the
-# host referencing an authenticator that's mid-destroy.
+# Descriptor update, relative to create/main.tf: the api_key descriptor is
+# removed, the jwt_a descriptor's data changes, and a descriptor pointing at
+# jwt_b is added. The provider applies these through the descriptor routes
+# (delete, replace, add) rather than replacing the host, and since both
+# authenticators stay alive throughout, the host never references an
+# authenticator that's mid-destroy.
 locals {
   authn_descriptors = [
     {
-      type       = "api_key"
-      service_id = null
-      data       = null
+      type       = "jwt"
+      service_id = conjur_authenticator.jwt_a.name
+      data = {
+        sub = "tf-workload-identity-updated"
+      }
     },
     {
       type       = "jwt"
