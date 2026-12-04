@@ -91,9 +91,14 @@ function main() {
   # Host/Secret and SWA resources are only exercised against Secrets Manager SaaS (cloud).
   if [[ "$TARGET" == "cloud" ]]; then
     if [[ -z "$SWA_ONLY" ]]; then
+      # Host annotations and authn descriptors are updated in place, so the host keeps its memberships and permissions.
       echo ">> Running Host CRUD test"
+      EXPECTED_UPDATE_ADDRESS="conjur_host.test_app"
+      EXPECTED_UPDATE_ACTIONS='["update"]'
       test_resource_crud "tests/resources/host" "host" "name"
       test_results+=("Host|$?")
+      EXPECTED_UPDATE_ADDRESS=""
+      EXPECTED_UPDATE_ACTIONS=""
 
       echo ">> Running Secret CRUD test"
       test_resource_crud "tests/resources/secret" "secret" "name" "data/terraform/test/$TF_VAR_conjur_secret_name"

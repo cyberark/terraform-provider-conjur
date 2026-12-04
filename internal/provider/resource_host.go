@@ -4,19 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/cyberark/terraform-provider-conjur/internal/conjur/api"
+	"github.com/hashicorp/terraform-plugin-framework-validators/mapvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/mapplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
@@ -143,11 +146,11 @@ func (r *HostResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				},
 			},
 			"annotations": schema.MapAttribute{
-				MarkdownDescription: "Key-value annotations for the host",
+				MarkdownDescription: "Key-value annotations for the host. Keys must not be empty or contain a `.` or `..` path segment.",
 				Optional:            true,
 				ElementType:         types.StringType,
-				PlanModifiers: []planmodifier.Map{
-					mapplanmodifier.RequiresReplace(),
+				Validators: []validator.Map{
+					mapvalidator.KeysAre(stringvalidator.LengthAtLeast(1), noDotSegmentsValidator{}),
 				},
 			},
 		},
@@ -268,10 +271,13 @@ func (r *HostResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-// Update applies authn_descriptors changes through the descriptor routes, matching
-// descriptors by (type, service_id): it deletes the ones no longer planned, adds the
-// new ones, then replaces the data of the ones whose data changed. All other
-// attributes require replacement, per the schema's plan modifiers.
+// Update applies annotations and authn_descriptors changes in place, in this order:
+// removed annotation keys are deleted one by one, a single PATCH carries the
+// planned annotations when a key was added or changed, then descriptors are
+// matched by (type, service_id): the ones no longer planned are deleted, new ones
+// added, and ones whose data changed replaced. All other attributes require
+// replacement, per the schema's plan modifiers. If a step fails, state holds what
+// was applied up to then.
 func (r *HostResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	if r.client == nil {
 		AddProviderClientNotConfiguredWarning(&resp.Diagnostics)
@@ -286,35 +292,73 @@ func (r *HostResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	}
 
 	hostID := branchQualifiedID(data.Branch.ValueString(), data.Name.ValueString())
+	priorAnnotations := mapAsStringMap(ctx, prior.Annotations, &resp.Diagnostics)
+	plannedAnnotations := mapAsStringMap(ctx, data.Annotations, &resp.Diagnostics)
 	planned := authnDescriptorsToAPI(ctx, data.AuthnDescriptors, &resp.Diagnostics)
 	plannedModels := modelsFromList[HostAuthnDescriptor](ctx, data.AuthnDescriptors, &resp.Diagnostics)
 	current := authnDescriptorsToAPI(ctx, prior.AuthnDescriptors, &resp.Diagnostics)
-	// applied tracks what the API holds as the steps succeed, so a failure leaves state accurate.
-	applied := modelsFromList[HostAuthnDescriptor](ctx, prior.AuthnDescriptors, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+	// applied and appliedAnnotations track what the API holds as the steps succeed, so a failure leaves state accurate.
+	applied := modelsFromList[HostAuthnDescriptor](ctx, prior.AuthnDescriptors, &resp.Diagnostics)
+	appliedAnnotations := maps.Clone(priorAnnotations)
+
+	fail := func() {
+		partial := data
+		annotations, diags := types.MapValueFrom(ctx, types.StringType, appliedAnnotations)
+		resp.Diagnostics.Append(diags...)
+		partial.Annotations = annotations
+		resp.Diagnostics.Append(r.setStateWithDescriptors(ctx, &resp.State, partial, applied)...)
+	}
+
+	var alreadyAbsent []string
+	for _, key := range annotationKeysToRemove(priorAnnotations, plannedAnnotations) {
+		err := r.client.DeleteAnnotation(conjurapi.AnnotationKindWorkload, hostID, key)
+		if err != nil && !isNotFoundErr(err) {
+			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to remove annotation %q from host %q: %s", key, hostID, serverErrorDetail(err)))
+			fail()
+			return
+		}
+		if err != nil {
+			alreadyAbsent = append(alreadyAbsent, key)
+		}
+		delete(appliedAnnotations, key)
+	}
+	if len(alreadyAbsent) > 0 {
+		resp.Diagnostics.AddWarning("Annotations Already Absent", fmt.Sprintf("The following annotations were already absent from host %q, so there was nothing to remove: %s. They may have been removed outside Terraform, or the host may no longer exist.", hostID, quotedList(alreadyAbsent)))
+	}
+
+	// PATCH merges annotations and can't express removals, hence the deletes above.
+	if annotationsNeedPatch(priorAnnotations, plannedAnnotations) {
+		if _, err := r.client.UpdateWorkload(hostID, conjurapi.WorkloadFields{Annotations: plannedAnnotations}); err != nil {
+			AddClientError(&resp.Diagnostics, "update", "host", hostID, err)
+			fail()
+			return
+		}
+		appliedAnnotations = maps.Clone(plannedAnnotations)
 	}
 
 	currentByKey := map[string]conjurapi.AuthnDescriptor{}
 	for _, d := range current {
 		currentByKey[authnDescriptorKey(d)] = d
 	}
-	plannedByKey := map[string]int{}
-	for i, d := range planned {
-		plannedByKey[authnDescriptorKey(d)] = i
+	plannedKeys := map[string]bool{}
+	for _, d := range planned {
+		plannedKeys[authnDescriptorKey(d)] = true
 	}
 
-	fail := func(action string, err error) {
+	descriptorFail := func(action string, err error) {
 		AddClientError(&resp.Diagnostics, action, "host", hostID, err)
-		resp.Diagnostics.Append(r.setStateWithDescriptors(ctx, &resp.State, data, applied)...)
+		fail()
 	}
 
 	for _, d := range current {
-		if _, keep := plannedByKey[authnDescriptorKey(d)]; keep {
+		if plannedKeys[authnDescriptorKey(d)] {
 			continue
 		}
 		if err := r.client.DeleteAuthnDescriptor(hostID, d); err != nil {
-			fail("delete authn descriptor from", err)
+			descriptorFail("delete authn descriptor from", err)
 			return
 		}
 		applied = slices.DeleteFunc(applied, func(m HostAuthnDescriptor) bool { return hostDescriptorKey(m) == authnDescriptorKey(d) })
@@ -326,7 +370,7 @@ func (r *HostResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		}
 		// The API key an api_key descriptor returns is deliberately ignored.
 		if _, err := r.client.AddAuthnDescriptor(hostID, d); err != nil {
-			fail("add authn descriptor to", err)
+			descriptorFail("add authn descriptor to", err)
 			return
 		}
 		applied = append(applied, plannedModels[i])
@@ -338,7 +382,7 @@ func (r *HostResource) Update(ctx context.Context, req resource.UpdateRequest, r
 			continue
 		}
 		if _, err := r.client.ReplaceAuthnDescriptor(hostID, d); err != nil {
-			fail("replace authn descriptor of", err)
+			descriptorFail("replace authn descriptor of", err)
 			return
 		}
 		for j := range applied {

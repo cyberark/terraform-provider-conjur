@@ -96,8 +96,8 @@ resource "conjur_host" "test_app" {
   name   = var.conjur_host_name
   branch = "data/terraform/test"
   annotations = {
-    note = "Workload provisioned by Terraform",
-    key2 = "value2"
+    note = "UPDATED Workload provisioned by Terraform",
+    key3 = "value3"
   }
   restricted_to     = ["1.2.4.5", "10.20.30.10"]
   authn_descriptors = local.authn_descriptors
@@ -107,5 +107,5 @@ output "update_status" {
   # jsonencode (rather than a raw ==) avoids Terraform inferring a
   # different composite type for local.authn_descriptors' object-literal
   # "data" values than the map(string) type the schema actually returns.
-  value = jsonencode(conjur_host.test_app.authn_descriptors) == jsonencode(local.authn_descriptors) ? "success" : "fail"
+  value = jsonencode(conjur_host.test_app.authn_descriptors) == jsonencode(local.authn_descriptors) && conjur_host.test_app.annotations.note == "UPDATED Workload provisioned by Terraform" && !contains(keys(conjur_host.test_app.annotations), "key2") && lookup(conjur_host.test_app.annotations, "key3", "") == "value3" ? "success" : "fail"
 }

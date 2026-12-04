@@ -3,9 +3,11 @@ package provider
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
+	"github.com/cyberark/conjur-api-go/conjurapi/response"
 	"github.com/cyberark/terraform-provider-conjur/internal/conjur/api/mocks"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -15,6 +17,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func TestHostResource_Create(t *testing.T) {
@@ -249,6 +252,135 @@ func TestHostResource_Update(t *testing.T) {
 			mockV2.AssertExpectations(t)
 		})
 	}
+}
+
+type hostAnnotationDelete struct {
+	key string
+	err error
+}
+
+// TestHostResource_UpdateAnnotations covers annotation updates: removed keys are
+// deleted individually (sorted, all before the PATCH), and one merging PATCH
+// carries the planned annotations when a key was added or changed. On failure state
+// is the prior state minus the keys already removed. Only the calls listed in
+// deletes/patch are registered on the strict mock, so any other call fails the test.
+func TestHostResource_UpdateAnnotations(t *testing.T) {
+	notFound := &response.ConjurError{Code: http.StatusNotFound, Message: "404 Not Found"}
+	apiKey := hostDescriptors([]HostAuthnDescriptor{{Type: types.StringValue("api_key")}})
+	tests := []struct {
+		name            string
+		state, plan     map[string]string
+		deletes         []hostAnnotationDelete
+		patch           map[string]string
+		patchErr        error
+		wantAnnotations map[string]string
+		wantError       string
+		wantWarning     string
+	}{
+		{name: "annotation value changed", state: map[string]string{"team": "a"}, plan: map[string]string{"team": "b"}, patch: map[string]string{"team": "b"}, wantAnnotations: map[string]string{"team": "b"}},
+		{name: "annotation key added", state: map[string]string{"a": "1"}, plan: map[string]string{"a": "1", "b": "2"}, patch: map[string]string{"a": "1", "b": "2"}, wantAnnotations: map[string]string{"a": "1", "b": "2"}},
+		{name: "one annotation key removed, rest unchanged", state: map[string]string{"a": "1", "b": "2"}, plan: map[string]string{"a": "1"}, deletes: []hostAnnotationDelete{{key: "b"}}, wantAnnotations: map[string]string{"a": "1"}},
+		{name: "all annotation keys removed, null plan", state: map[string]string{"a": "1", "b": "2"}, plan: nil, deletes: []hostAnnotationDelete{{key: "a"}, {key: "b"}}, wantAnnotations: nil},
+		{name: "all annotation keys removed, {} plan", state: map[string]string{"a": "1", "b": "2"}, plan: map[string]string{}, deletes: []hostAnnotationDelete{{key: "a"}, {key: "b"}}, wantAnnotations: map[string]string{}},
+		{name: "add, change and remove - deletes before PATCH", state: map[string]string{"a": "1", "b": "2", "c": "3", "e": "5"}, plan: map[string]string{"a": "1", "b": "20", "d": "4"}, deletes: []hostAnnotationDelete{{key: "c"}, {key: "e"}}, patch: map[string]string{"a": "1", "b": "20", "d": "4"}, wantAnnotations: map[string]string{"a": "1", "b": "20", "d": "4"}},
+		{name: "null to {} makes no calls", state: nil, plan: map[string]string{}, wantAnnotations: map[string]string{}},
+		{name: "single 404 is success with warning, PATCH still runs", state: map[string]string{"a": "1", "b": "2"}, plan: map[string]string{"a": "10"}, deletes: []hostAnnotationDelete{{key: "b", err: notFound}}, patch: map[string]string{"a": "10"}, wantAnnotations: map[string]string{"a": "10"}, wantWarning: `"b". They may`},
+		{name: "second of three deletes fails", state: map[string]string{"a": "1", "b": "2", "c": "3", "d": "4"}, plan: map[string]string{"d": "4"}, deletes: []hostAnnotationDelete{{key: "a"}, {key: "b", err: fmt.Errorf("permission denied")}}, wantAnnotations: map[string]string{"b": "2", "c": "3", "d": "4"}, wantError: `Unable to remove annotation "b" from host "data/test-host"`},
+		{name: "PATCH fails after deletes", state: map[string]string{"a": "1", "b": "2", "c": "3"}, plan: map[string]string{"a": "10", "d": "4"}, deletes: []hostAnnotationDelete{{key: "b"}, {key: "c"}}, patch: map[string]string{"a": "10", "d": "4"}, patchErr: fmt.Errorf("permission denied"), wantAnnotations: map[string]string{"a": "1"}, wantError: `Unable to update host "data/test-host"`},
+		{name: "typed 403 on PATCH includes status code", state: map[string]string{"a": "1"}, plan: map[string]string{"a": "2"}, patch: map[string]string{"a": "2"}, patchErr: &response.ConjurError{Code: http.StatusForbidden, Message: "Forbidden"}, wantAnnotations: map[string]string{"a": "1"}, wantError: `Unable to update host "data/test-host": status 403: Forbidden`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls, wantCalls []string
+			mockV2 := mocks.NewMockClientV2(t)
+			for _, d := range tt.deletes {
+				wantCalls = append(wantCalls, "delete "+d.key)
+				mockV2.On("DeleteAnnotation", conjurapi.AnnotationKindWorkload, "data/test-host", d.key).Run(func(args mock.Arguments) { calls = append(calls, "delete "+args.String(2)) }).Return(d.err).Once()
+			}
+			if tt.patch != nil {
+				wantCalls = append(wantCalls, "patch")
+				mockV2.On("UpdateWorkload", "data/test-host", conjurapi.WorkloadFields{Annotations: tt.patch}).Run(func(mock.Arguments) { calls = append(calls, "patch") }).Return(&conjurapi.Workload{}, tt.patchErr).Once()
+			}
+			r := &HostResource{client: mockV2}
+
+			ctx := context.Background()
+			prior := HostResourceModel{Name: types.StringValue("test-host"), Branch: types.StringValue("data"), AuthnDescriptors: apiKey, Annotations: annMap(tt.state)}
+			planned := HostResourceModel{Name: types.StringValue("test-host"), Branch: types.StringValue("data"), AuthnDescriptors: apiKey, Annotations: annMap(tt.plan)}
+			normalizeHostModel(&prior)
+			normalizeHostModel(&planned)
+			req := resource.UpdateRequest{Plan: newPlanWithSchema(getHostTestSchema()), State: newStateWithSchema(getHostTestSchema())}
+			require.False(t, req.Plan.Set(ctx, &planned).HasError())
+			require.False(t, req.State.Set(ctx, &prior).HasError())
+			resp := &resource.UpdateResponse{State: req.State}
+
+			r.Update(ctx, req, resp)
+
+			assertDiagOutcome(t, resp.Diagnostics, tt.wantError != "", tt.wantError)
+			if tt.wantWarning == "" {
+				assert.Empty(t, resp.Diagnostics.Warnings())
+			} else if assert.Len(t, resp.Diagnostics.Warnings(), 1) {
+				assertWarningContains(t, resp.Diagnostics, tt.wantWarning)
+			}
+			assert.Equal(t, wantCalls, calls)
+
+			var result HostResourceModel
+			require.False(t, resp.State.Get(ctx, &result).HasError())
+			assert.Equal(t, tt.wantAnnotations, annToGo(result.Annotations))
+			mockV2.AssertExpectations(t)
+		})
+	}
+
+	t.Run("annotations are updated before descriptors, and a failed PATCH skips descriptors", func(t *testing.T) {
+		jwt := HostAuthnDescriptor{Type: types.StringValue("jwt"), ServiceID: types.StringValue("jwt-service")}
+		mockV2 := mocks.NewMockClientV2(t)
+		del := mockV2.On("DeleteAnnotation", conjurapi.AnnotationKindWorkload, "data/test-host", "b").Return(nil).Once()
+		patch := mockV2.On("UpdateWorkload", "data/test-host", conjurapi.WorkloadFields{Annotations: map[string]string{"a": "2"}}).Return(&conjurapi.Workload{}, nil).Once().NotBefore(del)
+		mockV2.On("AddAuthnDescriptor", "data/test-host", conjurapi.AuthnDescriptor{Type: "jwt", ServiceID: "jwt-service"}).Return(&conjurapi.AuthnDescriptor{}, nil).Once().NotBefore(patch)
+		r := &HostResource{client: mockV2}
+
+		ctx := context.Background()
+		prior := HostResourceModel{Name: types.StringValue("test-host"), Branch: types.StringValue("data"), AuthnDescriptors: apiKey, Annotations: annMap(map[string]string{"a": "1", "b": "2"})}
+		planned := HostResourceModel{Name: types.StringValue("test-host"), Branch: types.StringValue("data"), AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{{Type: types.StringValue("api_key")}, jwt}), Annotations: annMap(map[string]string{"a": "2"})}
+		normalizeHostModel(&prior)
+		normalizeHostModel(&planned)
+		req := resource.UpdateRequest{Plan: newPlanWithSchema(getHostTestSchema()), State: newStateWithSchema(getHostTestSchema())}
+		require.False(t, req.Plan.Set(ctx, &planned).HasError())
+		require.False(t, req.State.Set(ctx, &prior).HasError())
+		resp := &resource.UpdateResponse{State: req.State}
+
+		r.Update(ctx, req, resp)
+
+		assertDiagOutcome(t, resp.Diagnostics, false, "")
+		var result HostResourceModel
+		require.False(t, resp.State.Get(ctx, &result).HasError())
+		assert.Equal(t, map[string]string{"a": "2"}, annToGo(result.Annotations))
+		assert.Len(t, result.AuthnDescriptors.Elements(), 2)
+	})
+
+	t.Run("a failed annotation PATCH leaves descriptors untouched in state", func(t *testing.T) {
+		mockV2 := mocks.NewMockClientV2(t)
+		mockV2.On("UpdateWorkload", "data/test-host", conjurapi.WorkloadFields{Annotations: map[string]string{"a": "2"}}).Return(nil, fmt.Errorf("permission denied")).Once()
+		r := &HostResource{client: mockV2}
+
+		ctx := context.Background()
+		prior := HostResourceModel{Name: types.StringValue("test-host"), Branch: types.StringValue("data"), AuthnDescriptors: apiKey, Annotations: annMap(map[string]string{"a": "1"})}
+		planned := HostResourceModel{Name: types.StringValue("test-host"), Branch: types.StringValue("data"), AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{{Type: types.StringValue("api_key")}, {Type: types.StringValue("jwt"), ServiceID: types.StringValue("jwt-service")}}), Annotations: annMap(map[string]string{"a": "2"})}
+		normalizeHostModel(&prior)
+		normalizeHostModel(&planned)
+		req := resource.UpdateRequest{Plan: newPlanWithSchema(getHostTestSchema()), State: newStateWithSchema(getHostTestSchema())}
+		require.False(t, req.Plan.Set(ctx, &planned).HasError())
+		require.False(t, req.State.Set(ctx, &prior).HasError())
+		resp := &resource.UpdateResponse{State: req.State}
+
+		r.Update(ctx, req, resp)
+
+		assertDiagOutcome(t, resp.Diagnostics, true, "Unable to update host")
+		var result HostResourceModel
+		require.False(t, resp.State.Get(ctx, &result).HasError())
+		assert.Equal(t, map[string]string{"a": "1"}, annToGo(result.Annotations))
+		assert.Len(t, result.AuthnDescriptors.Elements(), 1)
+	})
 }
 
 func TestHostResource_Read(t *testing.T) {

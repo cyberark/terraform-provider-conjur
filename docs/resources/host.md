@@ -10,6 +10,14 @@ description: |-
 
 CyberArk Secrets Manager host resource
 
+## Updates and Replacement
+
+Changes to `annotations` and `authn_descriptors` are applied in place, so the host keeps its group memberships and permissions. Changing any other attribute replaces the host: the existing host is deleted and a new one is created.
+
+An in-place update is applied in steps: each annotation removed from the configuration is deleted with its own request, and the remaining changes are then sent in a single request.
+
+~> **Warning:** An in-place update can partially succeed. If one of its requests fails, the steps before it have already been applied and are not rolled back, so the host is left in a state between its previous one and the one in the plan. Terraform records only the steps that succeeded, for example the annotations that were already removed. Fix the cause of the error and run `terraform apply` again to apply the rest of the changes.
+
 ## Example Usage
 
 ```terraform
@@ -59,7 +67,7 @@ resource "conjur_host" "my_jwt_host" {
 
 ### Optional
 
-- `annotations` (Map of String) Key-value annotations for the host
+- `annotations` (Map of String) Key-value annotations for the host. Keys must not be empty or contain a `.` or `..` path segment.
 - `owner` (Attributes) Owner of the host (see [below for nested schema](#nestedatt--owner))
 - `restricted_to` (List of String) List of CIDR blocks the host is restricted to
 - `type` (String) The host type
