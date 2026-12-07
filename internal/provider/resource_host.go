@@ -96,7 +96,8 @@ func (r *HostResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				},
 			},
 			"owner": schema.SingleNestedAttribute{
-				MarkdownDescription: "Owner of the host",
+				MarkdownDescription: "Owner of the host. Deprecated: the API no longer accepts it, so it is ignored.",
+				DeprecationMessage:  "The Secrets Manager API no longer accepts an owner for a host, so this attribute is ignored. Remove it from the configuration.",
 				Optional:            true,
 				Attributes: map[string]schema.Attribute{
 					"kind": schema.StringAttribute{
@@ -110,13 +111,14 @@ func (r *HostResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				},
 			},
 			"restricted_to": schema.ListAttribute{
-				MarkdownDescription: "List of CIDR blocks the host is restricted to",
+				MarkdownDescription: "List of CIDR blocks the host is restricted to. Deprecated: the API no longer accepts it, so it is ignored.",
+				DeprecationMessage:  "The Secrets Manager API no longer accepts restricted_to for a host, so this attribute is ignored. Remove it from the configuration.",
 				ElementType:         types.StringType,
 				Optional:            true,
 			},
 			"authn_descriptors": schema.ListNestedAttribute{
-				MarkdownDescription: "List of authentication descriptors for the host. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place through the descriptor routes rather than replacing the host.",
-				Required:            true,
+				MarkdownDescription: "List of authentication descriptors for the host. A host without descriptors is valid, but it can't authenticate until one is added. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place through the descriptor routes rather than replacing the host.",
+				Optional:            true,
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"type": schema.StringAttribute{
@@ -157,7 +159,7 @@ func (r *HostResource) ValidateConfig(ctx context.Context, req resource.Validate
 	ValidateNonBlank(data.Name, &resp.Diagnostics, "Host name")
 	ValidateBranch(data.Branch, &resp.Diagnostics, "branch")
 
-	// Validate authn_descriptors are not empty
+	// A host without authn descriptors is valid: it can't authenticate until one is added.
 	// An unknown list (e.g. built by a dynamic expression) can't be checked yet.
 	if data.AuthnDescriptors.IsUnknown() {
 		return
@@ -165,12 +167,6 @@ func (r *HostResource) ValidateConfig(ctx context.Context, req resource.Validate
 	descriptors := modelsFromList[HostAuthnDescriptor](ctx, data.AuthnDescriptors, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
-	}
-	if len(descriptors) == 0 {
-		resp.Diagnostics.AddError(
-			"Invalid authn_descriptors",
-			"At least one authentication descriptor is required.",
-		)
 	}
 
 	// Validate each descriptor's type is set.
@@ -396,6 +392,9 @@ func (r *HostResource) Update(ctx context.Context, req resource.UpdateRequest, r
 
 // setStateWithDescriptors saves the model with the given descriptors in place of the planned ones.
 func (r *HostResource) setStateWithDescriptors(ctx context.Context, state *tfsdk.State, data HostResourceModel, descriptors []HostAuthnDescriptor) diag.Diagnostics {
+	if len(descriptors) == 0 && data.AuthnDescriptors.IsNull() {
+		return state.Set(ctx, &data)
+	}
 	list, diags := types.ListValueFrom(ctx, data.AuthnDescriptors.ElementType(ctx), descriptors)
 	if diags.HasError() {
 		return diags

@@ -28,7 +28,6 @@ resource "conjur_host" "my_host" {
     description = "Workload managed by Terraform",
     environment = "development"
   }
-  restricted_to = ["1.2.4.5", "10.20.30.10"]
   authn_descriptors = [
     {
       type = "api_key"
@@ -44,12 +43,9 @@ resource "conjur_host" "my_jwt_host" {
       type       = "jwt"
       service_id = "my-jwt-service"
       # "data" maps authenticator-specific keys (here, JWT claim names) to
-      # expected values. Express multiple expected values
-      # for a single key as a JSON array string, e.g. an "aud" claim that
-      # must match more than one audience.
+      # expected values.
       data = {
         sub = "my-workload-identity"
-        aud = jsonencode(["app1", "app2"])
       }
     }
   ]
@@ -61,15 +57,15 @@ resource "conjur_host" "my_jwt_host" {
 
 ### Required
 
-- `authn_descriptors` (Attributes List) List of authentication descriptors for the host. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place through the descriptor routes rather than replacing the host. (see [below for nested schema](#nestedatt--authn_descriptors))
 - `branch` (String) The policy branch of the host
 - `name` (String) The name of the host
 
 ### Optional
 
 - `annotations` (Map of String) Key-value annotations for the host. Keys must not be empty or contain a `.` or `..` path segment.
-- `owner` (Attributes) Owner of the host (see [below for nested schema](#nestedatt--owner))
-- `restricted_to` (List of String) List of CIDR blocks the host is restricted to
+- `authn_descriptors` (Attributes List) List of authentication descriptors for the host. A host without descriptors is valid, but it can't authenticate until one is added. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place through the descriptor routes rather than replacing the host. (see [below for nested schema](#nestedatt--authn_descriptors))
+- `owner` (Attributes, Deprecated) Owner of the host. Deprecated: the API no longer accepts it, so it is ignored. (see [below for nested schema](#nestedatt--owner))
+- `restricted_to` (List of String, Deprecated) List of CIDR blocks the host is restricted to. Deprecated: the API no longer accepts it, so it is ignored.
 - `type` (String) The host type
 
 <a id="nestedatt--authn_descriptors"></a>
