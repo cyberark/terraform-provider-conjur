@@ -43,12 +43,9 @@ resource "conjur_host" "my_jwt_host" {
       type       = "jwt"
       service_id = "my-jwt-service"
       # "data" maps authenticator-specific keys (here, JWT claim names) to
-      # expected values. Express multiple expected values
-      # for a single key as a JSON array string, e.g. an "aud" claim that
-      # must match more than one audience.
+      # expected values.
       data = {
         sub = "my-workload-identity"
-        aud = jsonencode(["app1", "app2"])
       }
     }
   ]
