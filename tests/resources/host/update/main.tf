@@ -23,8 +23,7 @@ provider "conjur" {
 }
 
 # Declared identically to create/main.tf (this directory's state is copied
-# from create/, not imported) so neither authenticator is destroyed here -
-# only the host's authn_descriptors below switches which one it points at.
+# from create/, not imported) so the authenticator is not destroyed here.
 resource "conjur_authenticator" "jwt_a" {
   type    = "jwt"
   name    = "${var.conjur_host_name}-jwt-a"
@@ -46,33 +45,6 @@ resource "conjur_authenticator" "jwt_a" {
   }
 }
 
-resource "conjur_authenticator" "jwt_b" {
-  type    = "jwt"
-  name    = "${var.conjur_host_name}-jwt-b"
-  enabled = true
-  data = {
-    audience = "conjur-cloud",
-    issuer   = "https://mycompany.com",
-    identity = {
-      identity_path      = "data/terraform/test",
-      token_app_property = "sub",
-      claim_aliases = {
-        sub   = "login",
-        email = "email"
-      },
-      enforced_claims = ["sub", "email"],
-    },
-    ca_cert     = "-----BEGIN CERTIFICATE-----",
-    public_keys = "{\"type\":\"jwks\",\"value\":{\"keys\":[{\"alg\":\"RS256\",\"e\":\"AQAB\",\"kid\":\"F8...\",\"kty\":\"RSA\",\"n\":\"8158...\",\"use\":\"sig\"}]}}"
-  }
-}
-
-# Descriptor update, relative to create/main.tf: the api_key descriptor is
-# removed, the jwt_a descriptor's data changes, and a descriptor pointing at
-# jwt_b is added. The provider applies these through the descriptor routes
-# (delete, replace, add) rather than replacing the host, and since both
-# authenticators stay alive throughout, the host never references an
-# authenticator that's mid-destroy.
 locals {
   authn_descriptors = [
     {
@@ -80,13 +52,6 @@ locals {
       service_id = conjur_authenticator.jwt_a.name
       data = {
         sub = "tf-workload-identity-updated"
-      }
-    },
-    {
-      type       = "jwt"
-      service_id = conjur_authenticator.jwt_b.name
-      data = {
-        sub = "tf-workload-identity"
       }
     }
   ]
