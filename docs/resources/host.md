@@ -60,13 +60,13 @@ resource "conjur_host" "my_jwt_host" {
 
 ### Required
 
-- `authn_descriptors` (Attributes List) List of authentication descriptors for the host. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place through the descriptor routes rather than replacing the host. (see [below for nested schema](#nestedatt--authn_descriptors))
 - `branch` (String) The policy branch of the host
 - `name` (String) The name of the host
 
 ### Optional
 
 - `annotations` (Map of String) Key-value annotations for the host. Keys must not be empty or contain a `.` or `..` path segment.
+- `authn_descriptors` (Attributes List) List of authentication descriptors for the host. A host without descriptors is valid, but it can't authenticate until one is added. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place through the descriptor routes rather than replacing the host. (see [below for nested schema](#nestedatt--authn_descriptors))
 - `owner` (Attributes, Deprecated) Owner of the host. Deprecated: the API no longer accepts it, so it is ignored. (see [below for nested schema](#nestedatt--owner))
 - `restricted_to` (List of String, Deprecated) List of CIDR blocks the host is restricted to. Deprecated: the API no longer accepts it, so it is ignored.
 - `type` (String) The host type

@@ -29,6 +29,7 @@ func TestHostResource_Create(t *testing.T) {
 		expectedError bool
 		errorContains string
 		stateLen      int
+		stateNull     bool
 	}{
 		{
 			name: "creates the workload with annotations only, then adds each descriptor in order",
@@ -50,6 +51,18 @@ func TestHostResource_Create(t *testing.T) {
 				mockV2.On("AddAuthnDescriptor", "data/production/prod-host", conjurapi.AuthnDescriptor{Type: "jwt", ServiceID: "jwt-service", Data: map[string]any{"sub": "test", "aud": []string{"a", "b"}}}).Return(&conjurapi.AuthnDescriptor{}, nil).Once().NotBefore(first)
 			},
 			stateLen: 2,
+		},
+		{
+			name: "a host without descriptors is created with no descriptor calls",
+			data: HostResourceModel{
+				Name:             types.StringValue("bare-host"),
+				Branch:           types.StringValue("data"),
+				AuthnDescriptors: types.ListNull(hostDescriptors(nil).ElementType(context.Background())),
+			},
+			setupMock: func(mockV2 *mocks.MockClientV2) {
+				mockV2.On("CreateWorkload", mock.Anything).Return([]byte{}, nil).Once()
+			},
+			stateNull: true,
 		},
 		{
 			name: "API error creating the workload adds no descriptor",
@@ -115,6 +128,11 @@ func TestHostResource_Create(t *testing.T) {
 			r.Create(ctx, req, resp)
 
 			assertDiagOutcome(t, resp.Diagnostics, tt.expectedError, tt.errorContains)
+			if tt.stateNull {
+				var result HostResourceModel
+				resp.State.Get(ctx, &result)
+				assert.True(t, result.AuthnDescriptors.IsNull(), "an omitted list stays null")
+			}
 			if tt.stateLen > 0 {
 				var result HostResourceModel
 				resp.State.Get(ctx, &result)
@@ -172,6 +190,16 @@ func TestHostResource_Update(t *testing.T) {
 				m.On("ReplaceAuthnDescriptor", "data/test-host", jwtAPI("jwt-service", "b")).Return(&conjurapi.AuthnDescriptor{}, nil).Once()
 			},
 			stateLen: 1,
+		},
+		{
+			name:  "all descriptors removed with an empty list",
+			prior: desc(apiKey, jwt("jwt-service", "a")),
+			plan:  desc(),
+			setupMock: func(m *mocks.MockClientV2) {
+				m.On("DeleteAuthnDescriptor", "data/test-host", conjurapi.AuthnDescriptor{Type: "api_key"}).Return(nil).Once()
+				m.On("DeleteAuthnDescriptor", "data/test-host", jwtAPI("jwt-service", "a")).Return(nil).Once()
+			},
+			stateLen: 0,
 		},
 		{
 			name:      "unchanged descriptors make no calls",
@@ -723,15 +751,24 @@ func TestHostResource_ValidateConfig(t *testing.T) {
 			expectedError: false,
 		},
 		{
-			name: "empty authn_descriptors is rejected",
+			name: "empty authn_descriptors is valid",
 			data: HostResourceModel{
 				Name:             types.StringValue("test-host"),
 				Branch:           types.StringValue("data"),
 				RestrictedTo:     types.ListNull(types.StringType),
 				AuthnDescriptors: hostDescriptors([]HostAuthnDescriptor{}),
 			},
-			expectedError: true,
-			errorContains: "At least one authentication descriptor is required",
+			expectedError: false,
+		},
+		{
+			name: "omitted authn_descriptors is valid",
+			data: HostResourceModel{
+				Name:             types.StringValue("test-host"),
+				Branch:           types.StringValue("data"),
+				RestrictedTo:     types.ListNull(types.StringType),
+				AuthnDescriptors: types.ListNull(hostDescriptors(nil).ElementType(context.Background())),
+			},
+			expectedError: false,
 		},
 		{
 			name: "valid config with multi-valued claim",
