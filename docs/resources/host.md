@@ -28,7 +28,6 @@ resource "conjur_host" "my_host" {
     description = "Workload managed by Terraform",
     environment = "development"
   }
-  restricted_to = ["1.2.4.5", "10.20.30.10"]
   authn_descriptors = [
     {
       type = "api_key"
@@ -68,8 +67,8 @@ resource "conjur_host" "my_jwt_host" {
 ### Optional
 
 - `annotations` (Map of String) Key-value annotations for the host. Keys must not be empty or contain a `.` or `..` path segment.
-- `owner` (Attributes) Owner of the host (see [below for nested schema](#nestedatt--owner))
-- `restricted_to` (List of String) List of CIDR blocks the host is restricted to
+- `owner` (Attributes, Deprecated) Owner of the host. Deprecated: the API no longer accepts it, so it is ignored. (see [below for nested schema](#nestedatt--owner))
+- `restricted_to` (List of String, Deprecated) List of CIDR blocks the host is restricted to. Deprecated: the API no longer accepts it, so it is ignored.
 - `type` (String) The host type
 
 <a id="nestedatt--authn_descriptors"></a>

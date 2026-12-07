@@ -99,7 +99,6 @@ resource "conjur_host" "test_app" {
     note = "UPDATED Workload provisioned by Terraform",
     key3 = "value3"
   }
-  restricted_to     = ["1.2.4.5", "10.20.30.10"]
   authn_descriptors = local.authn_descriptors
 }
 

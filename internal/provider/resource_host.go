@@ -96,7 +96,8 @@ func (r *HostResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				},
 			},
 			"owner": schema.SingleNestedAttribute{
-				MarkdownDescription: "Owner of the host",
+				MarkdownDescription: "Owner of the host. Deprecated: the API no longer accepts it, so it is ignored.",
+				DeprecationMessage:  "The Secrets Manager API no longer accepts an owner for a host, so this attribute is ignored. Remove it from the configuration.",
 				Optional:            true,
 				Attributes: map[string]schema.Attribute{
 					"kind": schema.StringAttribute{
@@ -110,7 +111,8 @@ func (r *HostResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				},
 			},
 			"restricted_to": schema.ListAttribute{
-				MarkdownDescription: "List of CIDR blocks the host is restricted to",
+				MarkdownDescription: "List of CIDR blocks the host is restricted to. Deprecated: the API no longer accepts it, so it is ignored.",
+				DeprecationMessage:  "The Secrets Manager API no longer accepts restricted_to for a host, so this attribute is ignored. Remove it from the configuration.",
 				ElementType:         types.StringType,
 				Optional:            true,
 			},
