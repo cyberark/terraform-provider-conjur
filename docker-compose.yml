@@ -19,8 +19,6 @@ services:
     entrypoint: sleep infinity
     environment:
       CONJURAPI_LOG: stderr
-      # TODO: Remove after upgrading conjur-api-go (this version blocks all V2 APIs unless it is set)
-      CONJUR_ENABLE_UNRELEASED_V2:
       CONJUR_AUTHN_LOGIN:
       CONJUR_AUTHN_API_KEY:
       CONJUR_AUTHN_TOKEN:

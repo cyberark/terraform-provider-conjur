@@ -4,17 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/cyberark/conjur-api-go/conjurapi"
 	"github.com/cyberark/terraform-provider-conjur/internal/conjur/api"
+	"github.com/hashicorp/terraform-plugin-framework-validators/mapvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/mapplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 )
@@ -91,36 +96,29 @@ func (r *HostResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				},
 			},
 			"owner": schema.SingleNestedAttribute{
-				MarkdownDescription: "Owner of the host",
+				MarkdownDescription: "Owner of the host. Deprecated: the API no longer accepts it, so it is ignored.",
+				DeprecationMessage:  "The Secrets Manager API no longer accepts an owner for a host, so this attribute is ignored. Remove it from the configuration.",
 				Optional:            true,
 				Attributes: map[string]schema.Attribute{
 					"kind": schema.StringAttribute{
 						MarkdownDescription: "Owner kind (user, group, etc.)",
 						Optional:            true,
-						PlanModifiers: []planmodifier.String{
-							stringplanmodifier.RequiresReplace(),
-						},
 					},
 					"id": schema.StringAttribute{
 						MarkdownDescription: "Owner identifier",
 						Optional:            true,
-						PlanModifiers: []planmodifier.String{
-							stringplanmodifier.RequiresReplace(),
-						},
 					},
 				},
 			},
 			"restricted_to": schema.ListAttribute{
-				MarkdownDescription: "List of CIDR blocks the host is restricted to",
+				MarkdownDescription: "List of CIDR blocks the host is restricted to. Deprecated: the API no longer accepts it, so it is ignored.",
+				DeprecationMessage:  "The Secrets Manager API no longer accepts restricted_to for a host, so this attribute is ignored. Remove it from the configuration.",
 				ElementType:         types.StringType,
 				Optional:            true,
-				PlanModifiers: []planmodifier.List{
-					listplanmodifier.RequiresReplace(),
-				},
 			},
 			"authn_descriptors": schema.ListNestedAttribute{
-				MarkdownDescription: "List of authentication descriptors for the host. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place via a PATCH request rather than replacing the host.",
-				Required:            true,
+				MarkdownDescription: "List of authentication descriptors for the host. A host without descriptors is valid, but it can't authenticate until one is added. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place through the descriptor routes rather than replacing the host.",
+				Optional:            true,
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"type": schema.StringAttribute{
@@ -140,11 +138,11 @@ func (r *HostResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				},
 			},
 			"annotations": schema.MapAttribute{
-				MarkdownDescription: "Key-value annotations for the host",
+				MarkdownDescription: "Key-value annotations for the host. Keys must not be empty or contain a `.` or `..` path segment.",
 				Optional:            true,
 				ElementType:         types.StringType,
-				PlanModifiers: []planmodifier.Map{
-					mapplanmodifier.RequiresReplace(),
+				Validators: []validator.Map{
+					mapvalidator.KeysAre(stringvalidator.LengthAtLeast(1), noDotSegmentsValidator{}),
 				},
 			},
 		},
@@ -161,7 +159,7 @@ func (r *HostResource) ValidateConfig(ctx context.Context, req resource.Validate
 	ValidateNonBlank(data.Name, &resp.Diagnostics, "Host name")
 	ValidateBranch(data.Branch, &resp.Diagnostics, "branch")
 
-	// Validate authn_descriptors are not empty
+	// A host without authn descriptors is valid: it can't authenticate until one is added.
 	// An unknown list (e.g. built by a dynamic expression) can't be checked yet.
 	if data.AuthnDescriptors.IsUnknown() {
 		return
@@ -169,12 +167,6 @@ func (r *HostResource) ValidateConfig(ctx context.Context, req resource.Validate
 	descriptors := modelsFromList[HostAuthnDescriptor](ctx, data.AuthnDescriptors, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
-	}
-	if len(descriptors) == 0 {
-		resp.Diagnostics.AddError(
-			"Invalid authn_descriptors",
-			"At least one authentication descriptor is required.",
-		)
 	}
 
 	// Validate each descriptor's type is set.
@@ -205,10 +197,27 @@ func (r *HostResource) Create(ctx context.Context, req resource.CreateRequest, r
 		return
 	}
 
+	hostID := branchQualifiedID(data.Branch.ValueString(), data.Name.ValueString())
 	_, err := r.client.CreateWorkload(*newHost)
 	if err != nil {
-		AddClientError(&resp.Diagnostics, "create", "host", branchQualifiedID(data.Branch.ValueString(), data.Name.ValueString()), err)
+		AddClientError(&resp.Diagnostics, "create", "host", hostID, err)
 		return
+	}
+
+	// The workload body carries no descriptors: each one has its own route.
+	models := modelsFromList[HostAuthnDescriptor](ctx, data.AuthnDescriptors, &resp.Diagnostics)
+	descriptors := authnDescriptorsToAPI(ctx, data.AuthnDescriptors, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	for i, descriptor := range descriptors {
+		// The API key an api_key descriptor returns is deliberately ignored.
+		if _, err := r.client.AddAuthnDescriptor(hostID, descriptor); err != nil {
+			AddClientError(&resp.Diagnostics, "add authn descriptor to", "host", hostID, err)
+			// The host exists, so keep it in state with the descriptors that were added.
+			resp.Diagnostics.Append(r.setStateWithDescriptors(ctx, &resp.State, data, models[:i])...)
+			return
+		}
 	}
 
 	tflog.Trace(ctx, "created host resource")
@@ -248,36 +257,159 @@ func (r *HostResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-// Update patches the host's authn_descriptors via PATCH /workloads/{path}. All
-// other attributes require replacement, per the schema's plan modifiers.
+// Update applies annotations and authn_descriptors changes in place, in this order:
+// removed annotation keys are deleted one by one, a single PATCH carries the
+// planned annotations when a key was added or changed, then descriptors are
+// matched by (type, service_id): the ones no longer planned are deleted, new ones
+// added, and ones whose data changed replaced. All other attributes require
+// replacement, per the schema's plan modifiers. If a step fails, state holds what
+// was applied up to then.
 func (r *HostResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	if r.client == nil {
 		AddProviderClientNotConfiguredWarning(&resp.Diagnostics)
 		return
 	}
-	var data HostResourceModel
+	var data, prior HostResourceModel
 
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
 	hostID := branchQualifiedID(data.Branch.ValueString(), data.Name.ValueString())
-	update := conjurapi.WorkloadFields{
-		AuthnDescriptors: authnDescriptorsToAPI(ctx, data.AuthnDescriptors, &resp.Diagnostics),
-	}
+	priorAnnotations := mapAsStringMap(ctx, prior.Annotations, &resp.Diagnostics)
+	plannedAnnotations := mapAsStringMap(ctx, data.Annotations, &resp.Diagnostics)
+	planned := authnDescriptorsToAPI(ctx, data.AuthnDescriptors, &resp.Diagnostics)
+	plannedModels := modelsFromList[HostAuthnDescriptor](ctx, data.AuthnDescriptors, &resp.Diagnostics)
+	current := authnDescriptorsToAPI(ctx, prior.AuthnDescriptors, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// applied and appliedAnnotations track what the API holds as the steps succeed, so a failure leaves state accurate.
+	applied := modelsFromList[HostAuthnDescriptor](ctx, prior.AuthnDescriptors, &resp.Diagnostics)
+	appliedAnnotations := maps.Clone(priorAnnotations)
 
-	_, err := r.client.UpdateWorkload(hostID, update)
-	if err != nil {
-		AddClientError(&resp.Diagnostics, "update", "host", hostID, err)
-		return
+	fail := func() {
+		partial := data
+		annotations, diags := types.MapValueFrom(ctx, types.StringType, appliedAnnotations)
+		resp.Diagnostics.Append(diags...)
+		partial.Annotations = annotations
+		resp.Diagnostics.Append(r.setStateWithDescriptors(ctx, &resp.State, partial, applied)...)
+	}
+
+	var alreadyAbsent []string
+	for _, key := range annotationKeysToRemove(priorAnnotations, plannedAnnotations) {
+		err := r.client.DeleteAnnotation(conjurapi.AnnotationKindWorkload, hostID, key)
+		if err != nil && !isNotFoundErr(err) {
+			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to remove annotation %q from host %q: %s", key, hostID, serverErrorDetail(err)))
+			fail()
+			return
+		}
+		if err != nil {
+			alreadyAbsent = append(alreadyAbsent, key)
+		}
+		delete(appliedAnnotations, key)
+	}
+	if len(alreadyAbsent) > 0 {
+		resp.Diagnostics.AddWarning("Annotations Already Absent", fmt.Sprintf("The following annotations were already absent from host %q, so there was nothing to remove: %s. They may have been removed outside Terraform, or the host may no longer exist.", hostID, quotedList(alreadyAbsent)))
+	}
+
+	// PATCH merges annotations and can't express removals, hence the deletes above.
+	if annotationsNeedPatch(priorAnnotations, plannedAnnotations) {
+		if _, err := r.client.UpdateWorkload(hostID, conjurapi.WorkloadFields{Annotations: plannedAnnotations}); err != nil {
+			AddClientError(&resp.Diagnostics, "update", "host", hostID, err)
+			fail()
+			return
+		}
+		appliedAnnotations = maps.Clone(plannedAnnotations)
+	}
+
+	currentByKey := map[string]conjurapi.AuthnDescriptor{}
+	for _, d := range current {
+		currentByKey[authnDescriptorKey(d)] = d
+	}
+	plannedKeys := map[string]bool{}
+	for _, d := range planned {
+		plannedKeys[authnDescriptorKey(d)] = true
+	}
+
+	descriptorFail := func(action string, err error) {
+		AddClientError(&resp.Diagnostics, action, "host", hostID, err)
+		fail()
+	}
+
+	var descriptorsAlreadyAbsent []string
+	for _, d := range current {
+		if plannedKeys[authnDescriptorKey(d)] {
+			continue
+		}
+		if err := r.client.DeleteAuthnDescriptor(hostID, d); err != nil {
+			if !isNotFoundErr(err) {
+				descriptorFail("delete authn descriptor from", err)
+				return
+			}
+			descriptorsAlreadyAbsent = append(descriptorsAlreadyAbsent, fmt.Sprintf("%s/%s", d.Type, d.ServiceID))
+		}
+		applied = slices.DeleteFunc(applied, func(m HostAuthnDescriptor) bool { return hostDescriptorKey(m) == authnDescriptorKey(d) })
+	}
+
+	if len(descriptorsAlreadyAbsent) > 0 {
+		resp.Diagnostics.AddWarning("Authn Descriptors Already Absent", fmt.Sprintf("The following authn descriptors (type/service_id) were already absent from host %q, so there was nothing to delete: %s. They may have been removed outside Terraform.", hostID, quotedList(descriptorsAlreadyAbsent)))
+	}
+
+	for i, d := range planned {
+		if _, exists := currentByKey[authnDescriptorKey(d)]; exists {
+			continue
+		}
+		// The API key an api_key descriptor returns is deliberately ignored.
+		if _, err := r.client.AddAuthnDescriptor(hostID, d); err != nil {
+			descriptorFail("add authn descriptor to", err)
+			return
+		}
+		applied = append(applied, plannedModels[i])
+	}
+
+	for i, d := range planned {
+		old, exists := currentByKey[authnDescriptorKey(d)]
+		if !exists || reflect.DeepEqual(old.Data, d.Data) {
+			continue
+		}
+		if _, err := r.client.ReplaceAuthnDescriptor(hostID, d); err != nil {
+			descriptorFail("replace authn descriptor of", err)
+			return
+		}
+		for j := range applied {
+			if hostDescriptorKey(applied[j]) == authnDescriptorKey(d) {
+				applied[j] = plannedModels[i]
+			}
+		}
 	}
 
 	tflog.Trace(ctx, "updated host resource")
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+}
+
+// setStateWithDescriptors saves the model with the given descriptors in place of the planned ones.
+func (r *HostResource) setStateWithDescriptors(ctx context.Context, state *tfsdk.State, data HostResourceModel, descriptors []HostAuthnDescriptor) diag.Diagnostics {
+	if len(descriptors) == 0 && data.AuthnDescriptors.IsNull() {
+		return state.Set(ctx, &data)
+	}
+	list, diags := types.ListValueFrom(ctx, data.AuthnDescriptors.ElementType(ctx), descriptors)
+	if diags.HasError() {
+		return diags
+	}
+	data.AuthnDescriptors = list
+	return state.Set(ctx, &data)
+}
+
+// authnDescriptorKey identifies a descriptor on a workload: the API addresses it by type and service ID.
+func authnDescriptorKey(d conjurapi.AuthnDescriptor) string {
+	return d.Type + "\x00" + d.ServiceID
+}
+
+func hostDescriptorKey(m HostAuthnDescriptor) string {
+	return m.Type.ValueString() + "\x00" + m.ServiceID.ValueString()
 }
 
 func (r *HostResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -302,35 +434,18 @@ func (r *HostResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-// buildHostPayload maps the resource model to an API payload. Conversion
-// failures are reported through diagnostics; callers must check it before using
-// the result.
+// buildHostPayload maps the resource model to the workload body. Authn descriptors
+// are not part of it: they are added through their own routes after the workload
+// exists. Conversion failures are reported through diagnostics; callers must check
+// it before using the result.
 func (r *HostResource) buildHostPayload(ctx context.Context, data *HostResourceModel, diagnostics *diag.Diagnostics) *conjurapi.Workload {
-
-	// Initialize with required fields
 	host := conjurapi.Workload{
 		Name:   data.Name.ValueString(),
 		Branch: data.Branch.ValueString(),
 	}
-	host.AuthnDescriptors = authnDescriptorsToAPI(ctx, data.AuthnDescriptors, diagnostics)
 
-	// Add optional fields only if they are set
 	if isSet(data.Type) {
 		host.Type = data.Type.ValueString()
-	}
-
-	if len(data.RestrictedTo.Elements()) > 0 {
-		restrictedTo := make([]string, len(data.RestrictedTo.Elements()))
-		for i, v := range data.RestrictedTo.Elements() {
-			restrictedTo[i] = v.(types.String).ValueString()
-		}
-		host.RestrictedTo = restrictedTo
-	}
-
-	owner, ownerDiags := ownerFromObject(data.Owner)
-	diagnostics.Append(ownerDiags...)
-	if owner != nil {
-		host.Owner = owner
 	}
 
 	if anns := mapAsStringMap(ctx, data.Annotations, diagnostics); len(anns) > 0 {
@@ -341,7 +456,7 @@ func (r *HostResource) buildHostPayload(ctx context.Context, data *HostResourceM
 }
 
 // authnDescriptorsToAPI maps the resource model's authn_descriptors to the API's
-// AuthnDescriptor type, shared by Create (full payload) and Update (PATCH body).
+// AuthnDescriptor type, used by Create and Update to call the descriptor routes.
 func authnDescriptorsToAPI(ctx context.Context, list types.List, diagnostics *diag.Diagnostics) []conjurapi.AuthnDescriptor {
 	descriptors := modelsFromList[HostAuthnDescriptor](ctx, list, diagnostics)
 	authnDescriptors := make([]conjurapi.AuthnDescriptor, len(descriptors))
