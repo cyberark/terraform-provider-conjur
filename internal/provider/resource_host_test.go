@@ -156,3 +156,15 @@ func TestAuthnDescriptorsToAPI(t *testing.T) {
 		assert.Equal(t, "[1, 2]", result[0].Data["sub"])
 	})
 }
+
+func TestHostResource_DeprecatedAttributes(t *testing.T) {
+	s := getHostTestSchema()
+	for _, name := range []string{"restricted_to", "owner"} {
+		attr, ok := s.Attributes[name]
+		require.True(t, ok, name)
+		assert.NotEmpty(t, attr.GetDeprecationMessage(), "%s should be deprecated", name)
+	}
+	for _, name := range []string{"name", "branch", "type", "annotations", "authn_descriptors"} {
+		assert.Empty(t, s.Attributes[name].GetDeprecationMessage(), "%s should not be deprecated", name)
+	}
+}

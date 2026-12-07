@@ -23,35 +23,10 @@ provider "conjur" {
 }
 
 # The workload API rejects a "jwt" authn_descriptor unless its service_id
-# names an existing, configured authn-jwt webservice, so both candidates the
-# host's authn_descriptors will ever point at (jwt_a here, jwt_b once
-# update/main.tf switches to it) are provisioned upfront. They stay declared
-# identically in update/main.tf too, so descriptor updates never require
-# destroying an authenticator a descriptor still (or again) points at.
+# names an existing, configured authn-jwt webservice.
 resource "conjur_authenticator" "jwt_a" {
   type    = "jwt"
   name    = "${var.conjur_host_name}-jwt-a"
-  enabled = true
-  data = {
-    audience = "conjur-cloud",
-    issuer   = "https://mycompany.com",
-    identity = {
-      identity_path      = "data/terraform/test",
-      token_app_property = "sub",
-      claim_aliases = {
-        sub   = "login",
-        email = "email"
-      },
-      enforced_claims = ["sub", "email"],
-    },
-    ca_cert     = "-----BEGIN CERTIFICATE-----",
-    public_keys = "{\"type\":\"jwks\",\"value\":{\"keys\":[{\"alg\":\"RS256\",\"e\":\"AQAB\",\"kid\":\"F8...\",\"kty\":\"RSA\",\"n\":\"8158...\",\"use\":\"sig\"}]}}"
-  }
-}
-
-resource "conjur_authenticator" "jwt_b" {
-  type    = "jwt"
-  name    = "${var.conjur_host_name}-jwt-b"
   enabled = true
   data = {
     audience = "conjur-cloud",
@@ -98,7 +73,6 @@ resource "conjur_host" "test_app" {
     note = "Workload provisioned by Terraform",
     key2 = "value2"
   }
-  restricted_to     = ["1.2.4.5", "10.20.30.10"]
   authn_descriptors = local.authn_descriptors
 }
 

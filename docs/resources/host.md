@@ -10,6 +10,14 @@ description: |-
 
 CyberArk Secrets Manager host resource
 
+## Updates and Replacement
+
+Changes to `annotations` and `authn_descriptors` are applied in place, so the host keeps its group memberships and permissions. Changing any other attribute replaces the host: the existing host is deleted and a new one is created.
+
+An in-place update is applied in steps: each annotation removed from the configuration is deleted with its own request, and the remaining changes are then sent in a single request.
+
+~> **Warning:** An in-place update can partially succeed. If one of its requests fails, the steps before it have already been applied and are not rolled back, so the host is left in a state between its previous one and the one in the plan. Terraform records only the steps that succeeded, for example the annotations that were already removed. Fix the cause of the error and run `terraform apply` again to apply the rest of the changes.
+
 ## Example Usage
 
 ```terraform
@@ -20,7 +28,6 @@ resource "conjur_host" "my_host" {
     description = "Workload managed by Terraform",
     environment = "development"
   }
-  restricted_to = ["1.2.4.5", "10.20.30.10"]
   authn_descriptors = [
     {
       type = "api_key"
@@ -36,12 +43,9 @@ resource "conjur_host" "my_jwt_host" {
       type       = "jwt"
       service_id = "my-jwt-service"
       # "data" maps authenticator-specific keys (here, JWT claim names) to
-      # expected values. Express multiple expected values
-      # for a single key as a JSON array string, e.g. an "aud" claim that
-      # must match more than one audience.
+      # expected values.
       data = {
         sub = "my-workload-identity"
-        aud = jsonencode(["app1", "app2"])
       }
     }
   ]
@@ -53,15 +57,15 @@ resource "conjur_host" "my_jwt_host" {
 
 ### Required
 
-- `authn_descriptors` (Attributes List) List of authentication descriptors for the host. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place through the descriptor routes rather than replacing the host. (see [below for nested schema](#nestedatt--authn_descriptors))
 - `branch` (String) The policy branch of the host
 - `name` (String) The name of the host
 
 ### Optional
 
-- `annotations` (Map of String) Key-value annotations for the host
-- `owner` (Attributes) Owner of the host (see [below for nested schema](#nestedatt--owner))
-- `restricted_to` (List of String) List of CIDR blocks the host is restricted to
+- `annotations` (Map of String) Key-value annotations for the host. Keys must not be empty or contain a `.` or `..` path segment.
+- `authn_descriptors` (Attributes List) List of authentication descriptors for the host. A host without descriptors is valid, but it can't authenticate until one is added. Adding or removing descriptors, or changing a descriptor's `data`, is applied in place through the descriptor routes rather than replacing the host. (see [below for nested schema](#nestedatt--authn_descriptors))
+- `owner` (Attributes, Deprecated) Owner of the host. Deprecated: the API no longer accepts it, so it is ignored. (see [below for nested schema](#nestedatt--owner))
+- `restricted_to` (List of String, Deprecated) List of CIDR blocks the host is restricted to. Deprecated: the API no longer accepts it, so it is ignored.
 - `type` (String) The host type
 
 <a id="nestedatt--authn_descriptors"></a>

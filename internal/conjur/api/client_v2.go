@@ -29,6 +29,7 @@ type ClientV2 interface {
 	CreateSafe(conjurapi.Safe) (*conjurapi.Safe, error)
 	CreateStaticSecret(conjurapi.StaticSecret) (*conjurapi.StaticSecretResponse, error)
 	CreateWorkload(conjurapi.Workload) ([]byte, error)
+	DeleteAnnotation(conjurapi.AnnotationKind, string, string) error
 	DeleteAuthenticator(string, string) error
 	DeleteAuthnDescriptor(string, conjurapi.AuthnDescriptor) error
 	DeleteBranch(string) error

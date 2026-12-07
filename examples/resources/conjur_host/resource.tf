@@ -5,7 +5,6 @@ resource "conjur_host" "my_host" {
     description = "Workload managed by Terraform",
     environment = "development"
   }
-  restricted_to = ["1.2.4.5", "10.20.30.10"]
   authn_descriptors = [
     {
       type = "api_key"
@@ -21,12 +20,9 @@ resource "conjur_host" "my_jwt_host" {
       type       = "jwt"
       service_id = "my-jwt-service"
       # "data" maps authenticator-specific keys (here, JWT claim names) to
-      # expected values. Express multiple expected values
-      # for a single key as a JSON array string, e.g. an "aud" claim that
-      # must match more than one audience.
+      # expected values.
       data = {
         sub = "my-workload-identity"
-        aud = jsonencode(["app1", "app2"])
       }
     }
   ]
