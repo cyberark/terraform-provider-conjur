@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.9.17] - 2026-12-15
+### Changed
+- Updated conjur-api-go to v0.23.1
+
 ## [0.9.16] - 2026-12-7
 ### Added
 - Support for managing V2 safes via the `conjur_safe` resource (SaaS only).
